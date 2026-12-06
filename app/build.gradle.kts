@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -22,23 +24,34 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // SceneView 4.18.0 dikompilasi dengan Java 21 (class file v65),
+    // jadi app ini juga harus target Java 21.
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures { compose = true }
 }
 
+// Samakan JVM target Kotlin dengan Java 21 di atas (tanpa ini Gradle error
+// "Inconsistent JVM-target compatibility").
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_21)
+    }
+}
+
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.01.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.05.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.activity:activity-compose:1.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
 
-    // SceneView 4.18.0 = rilis terbaru yang build dengan AGP 8.x / compileSdk 36 /
-    // Kotlin 2.2 / JVM 17 (rilis 4.19+ butuh compileSdk 37 + AGP 9.4 + Kotlin 2.3).
+    // SceneView 4.18.0 = rilis terakhir yang build dengan AGP 8.x + compileSdk 36.
+    // Library ini dikompilasi dengan Kotlin 2.3.21, jadi project ini wajib
+    // pakai Kotlin 2.3.x juga (metadata Kotlin 2.3 tidak bisa dibaca Kotlin 2.2).
     implementation("io.github.sceneview:sceneview:4.18.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

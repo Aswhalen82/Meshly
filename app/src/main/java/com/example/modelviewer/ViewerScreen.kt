@@ -23,10 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.sceneview.ModelLoadState
 import io.github.sceneview.SceneView
 import io.github.sceneview.rememberEngine
-import io.github.sceneview.rememberModelLoadState
+import io.github.sceneview.rememberModelInstance
 import io.github.sceneview.rememberModelLoader
 
 @Composable
@@ -46,9 +45,11 @@ fun ViewerScreen(initialUri: Uri?) {
     val engine = rememberEngine()
     val modelLoader = rememberModelLoader(engine)
 
-    // rememberModelLoadState menerima path asset, content://, file://, atau URL https.
-    val loadState = modelUri?.toString()?.let { location ->
-        key(retry) { rememberModelLoadState(modelLoader, location) }
+    // API SceneView 4.18.0: rememberModelInstance menerima path asset, content://,
+    // file://, atau URL https. Hasil null = masih memuat; instance = siap dirender.
+    // (rememberModelLoadState/ModelLoadState baru ada di 4.19+, jangan dipakai di sini.)
+    val modelInstance = modelUri?.toString()?.let { location ->
+        key(retry) { rememberModelInstance(modelLoader, location) }
     }
 
     MaterialTheme {
@@ -59,37 +60,32 @@ fun ViewerScreen(initialUri: Uri?) {
                         modifier = Modifier.fillMaxSize(),
                         engine = engine,
                         modelLoader = modelLoader,
-                        // Orbit on drag, zoom on pinch, pan on two fingers: bawaan 4.x.
+                        // Orbit saat drag, zoom saat pinch, pan dua jari: bawaan 4.x.
                     ) {
-                        // ModelNode adalah member dari blok ini: TIDAK perlu import.
-                        if (loadState is ModelLoadState.Ready) {
+                        // ModelNode adalah member dari blok SceneView: tidak perlu import.
+                        modelInstance?.let { instance ->
                             ModelNode(
-                                modelInstance = loadState.instance,
+                                modelInstance = instance,
                                 scaleToUnits = 1f, // fit model ke kotak 1 meter agar selalu terlihat
                                 autoAnimate = true,
                             )
                         }
                     }
 
-                    when (loadState) {
-                        is ModelLoadState.Loading -> CircularProgressIndicator(
+                    if (modelUri != null && modelInstance == null) {
+                        CircularProgressIndicator(
                             modifier = Modifier.align(Alignment.Center),
                         )
-                        is ModelLoadState.Failed -> Text(
-                            text = "Gagal memuat model.",
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(24.dp),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        null -> Text(
-                            text = "Belum ada model. Tekan tombol di bawah untuk membuka file GLB, STL, atau OBJ.",
+                    }
+
+                    if (modelUri == null) {
+                        Text(
+                            text = "Belum ada model. Tekan tombol di bawah untuk membuka file GLB.",
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .padding(24.dp),
                             style = MaterialTheme.typography.bodyLarge,
                         )
-                        is ModelLoadState.Ready -> Unit
                     }
                 }
 
@@ -99,8 +95,6 @@ fun ViewerScreen(initialUri: Uri?) {
                             arrayOf(
                                 "model/gltf-binary",
                                 "model/gltf+json",
-                                "model/stl",
-                                "model/obj",
                                 "application/octet-stream",
                             )
                         )
