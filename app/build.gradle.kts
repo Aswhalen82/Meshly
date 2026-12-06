@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.modelviewer"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
@@ -37,8 +37,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
 
-    // SceneView 4.x = Jetpack Compose + Filament. GLB/glTF native; STL/OBJ/PLY/3MF via parser bawaan.
-    implementation("io.github.sceneview:sceneview:4.76.0")
+    // SceneView 4.18.0 = rilis terbaru yang build dengan AGP 8.x / compileSdk 36 /
+    // Kotlin 2.2 / JVM 17 (rilis 4.19+ butuh compileSdk 37 + AGP 9.4 + Kotlin 2.3).
+    implementation("io.github.sceneview:sceneview:4.18.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
