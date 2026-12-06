@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Token CI butuh izin push untuk menyimpan status/log build ke branch ci-logs.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -32,7 +36,42 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle-build.log
+
+      # Kalau GAGAL: simpan log lengkap ke branch ci-logs supaya error-nya
+      # bisa dibaca langsung dari repo tanpa harus buka tab Actions.
+      - name: Simpan log build yang gagal
+        if: failure()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-logs
+          mkdir -p ci-logs
+          if [ -f gradle-build.log ]; then
+            cp gradle-build.log "ci-logs/build-gagal-$(date -u +%Y%m%d-%H%M%S).log"
+          else
+            echo "Build gagal sebelum step gradle jalan. Cek step sebelumnya (JDK/SDK/Gradle/licenses)." > "ci-logs/build-gagal-$(date -u +%Y%m%d-%H%M%S).log"
+          fi
+          echo "FAILED $(date -u +%Y-%m-%dT%H:%M:%SZ) commit=$GITHUB_SHA" > ci-logs/LAST-BUILD.txt
+          git add ci-logs
+          git commit -m "ci: build gagal - log tersimpan"
+          git push origin ci-logs --force
+
+      # Kalau BERHASIL: tulis penanda sukses ke branch ci-logs.
+      - name: Catat build sukses
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-logs
+          mkdir -p ci-logs
+          rm -f ci-logs/build-gagal-*.log
+          echo "OK $(date -u +%Y-%m-%dT%H:%M:%SZ) commit=$GITHUB_SHA" > ci-logs/LAST-BUILD.txt
+          git add ci-logs
+          git commit -m "ci: build OK"
+          git push origin ci-logs --force
 
       - name: Upload build reports on failure
         if: failure()
