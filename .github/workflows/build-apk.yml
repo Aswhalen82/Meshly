@@ -13,46 +13,84 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - id: checkout
+        uses: actions/checkout@v4
 
       # SceneView 4.18.0 butuh JDK 21 (library dikompilasi Java 21).
-      - name: Set up JDK 21
+      - id: java
+        name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
+      - id: android
+        name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
       # Gradle 8.14.5 = versi yang dipakai project SceneView 4.18.0 sendiri.
-      - name: Install Gradle
+      # -f = curl gagal kalau 404; --retry 3 = coba lagi kalau jaringan tersendat.
+      - id: gradle-setup
+        name: Install Gradle 8.14.5
+        shell: bash
         run: |
-          curl -sL -o gradle.zip https://services.gradle.org/distributions/gradle-8.14.5-bin.zip
-          unzip -q gradle.zip -d /opt
-          echo "/opt/gradle-8.14.5/bin" >> "$GITHUB_PATH"
+          {
+            echo "=== Download Gradle ==="
+            curl -fSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-8.14.5-bin.zip
+            echo "=== Unzip ==="
+            unzip -q gradle.zip -d /opt
+            ls -la /opt | grep gradle
+            echo "/opt/gradle-8.14.5/bin" >> "$GITHUB_PATH"
+          } 2>&1 | tee setup.log
 
-      - name: Accept Android licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-
-      - name: Build debug APK
+      - id: licenses
+        name: Accept Android licenses
+        shell: bash
         run: |
-          set -o pipefail
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            ls "$ANDROID_HOME/cmdline-tools" || true
+            test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" || {
+              echo "sdkmanager TIDAK ditemukan di path yang diharapkan"
+              exit 1
+            }
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          } 2>&1 | tee -a setup.log
+
+      - id: build
+        name: Build debug APK
+        shell: bash
+        run: |
+          {
+            echo "=== java -version ==="
+            java -version
+            echo "=== gradle --version ==="
+            /opt/gradle-8.14.5/bin/gradle --version
+          } 2>&1 | tee -a setup.log
           gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle-build.log
 
-      # Kalau GAGAL: simpan log lengkap ke branch ci-logs supaya error-nya
-      # bisa dibaca langsung dari repo tanpa harus buka tab Actions.
+      # Kalau GAGAL: catat step mana yang gagal + simpan semua log ke branch ci-logs.
       - name: Simpan log build yang gagal
         if: failure()
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B ci-logs
           mkdir -p ci-logs
+          {
+            echo "checkout:      ${{ steps.checkout.outcome }}"
+            echo "java:          ${{ steps.java.outcome }}"
+            echo "android:       ${{ steps.android.outcome }}"
+            echo "gradle-setup:  ${{ steps.gradle-setup.outcome }}"
+            echo "licenses:      ${{ steps.licenses.outcome }}"
+            echo "build:         ${{ steps.build.outcome }}"
+          } > ci-logs/step-status.txt
+          if [ -f setup.log ]; then cp setup.log ci-logs/; else echo "(setup.log tidak ada)" > ci-logs/setup.log; fi
           if [ -f gradle-build.log ]; then
             cp gradle-build.log "ci-logs/build-gagal-$(date -u +%Y%m%d-%H%M%S).log"
           else
-            echo "Build gagal sebelum step gradle jalan. Cek step sebelumnya (JDK/SDK/Gradle/licenses)." > "ci-logs/build-gagal-$(date -u +%Y%m%d-%H%M%S).log"
+            echo "Step gradle belum sempat jalan." > "ci-logs/build-gagal-$(date -u +%Y%m%d-%H%M%S).log"
           fi
           echo "FAILED $(date -u +%Y-%m-%dT%H:%M:%SZ) commit=$GITHUB_SHA" > ci-logs/LAST-BUILD.txt
           git add ci-logs
@@ -62,6 +100,7 @@ jobs:
       # Kalau BERHASIL: tulis penanda sukses ke branch ci-logs.
       - name: Catat build sukses
         if: success()
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
