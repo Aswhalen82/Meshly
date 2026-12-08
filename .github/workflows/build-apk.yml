@@ -1,4 +1,4 @@
-name: Build APK
+name: Build Meshly
 
 on:
   push:
@@ -22,8 +22,6 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # Runner GitHub sudah punya Android SDK lengkap; cukup terima lisensinya.
-      # (android-actions/setup-android@v3 tidak dipakai: rusak di runner terbaru.)
       - id: licenses
         name: Terima lisensi Android SDK
         shell: bash
@@ -39,12 +37,37 @@ jobs:
             yes | "$SDKM" --licenses || echo "(lanjut walau ada lisensi yang belum diterima)"
           } 2>&1 | tee setup.log
 
+      # Keystore tanda tangan dibuat SEKALI lalu disimpan ke repo (base64)
+      # supaya semua rilis punya tanda tangan sama: update bisa menimpa versi lama.
       - id: keystore
-        name: Buat keystore release (self-signed)
+        name: Siapkan keystore release
         shell: bash
         run: |
           set -o pipefail
-          keytool -genkeypair -v -keystore app/ci-release.jks -storepass cloner3dviewer -keypass cloner3dviewer -alias cloner3d -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Cloner 3D Viewer" 2>&1 | tee -a setup.log
+          {
+            if [ ! -f ci/meshly-keystore.b64 ]; then
+              mkdir -p ci
+              keytool -genkeypair -keystore meshly.jks -storetype PKCS12 -storepass cloner3dviewer -keypass cloner3dviewer -alias meshly -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Meshly"
+              base64 -w0 meshly.jks > ci/meshly-keystore.b64
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add ci/meshly-keystore.b64
+              git commit -m "ci: simpan keystore release [skip ci]"
+              git push origin main
+              echo "Keystore baru dibuat dan disimpan ke repo."
+            else
+              echo "Keystore sudah ada di repo."
+            fi
+            base64 -d ci/meshly-keystore.b64 > app/ci-release.jks
+            ls -la app/ci-release.jks
+          } 2>&1 | tee -a setup.log
+
+      - id: version
+        name: Baca versi aplikasi
+        shell: bash
+        run: |
+          VERSION=$(grep versionName app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - id: gradle-setup
         name: Install Gradle 8.14.5
@@ -71,7 +94,18 @@ jobs:
             /opt/gradle-8.14.5/bin/gradle --version
           } 2>&1 | tee -a setup.log
           gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee gradle-build.log
-          ls -lh app/build/outputs/apk/release/
+          VERSION=${{ steps.version.outputs.version }}
+          cp app/build/outputs/apk/release/app-release.apk "Meshly-v${VERSION}.apk"
+          ls -lh Meshly-*.apk
+
+      # Rilis otomatis: APK muncul di tab Releases repo, tinggal download 1 klik.
+      - name: Buat GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Meshly v${{ steps.version.outputs.version }}
+          files: Meshly-*.apk
+          make_latest: true
 
       - name: Simpan log jika gagal
         if: failure()
@@ -82,12 +116,14 @@ jobs:
           git checkout -B ci-logs
           mkdir -p ci-logs
           {
-            echo "checkout: ${{ steps.checkout.outcome }}"
-            echo "java:     ${{ steps.java.outcome }}"
-            echo "licenses: ${{ steps.licenses.outcome }}"
-            echo "keystore: ${{ steps.keystore.outcome }}"
-            echo "gradle:   ${{ steps.gradle-setup.outcome }}"
-            echo "build:    ${{ steps.build.outcome }}"
+            echo "checkout: \${{ steps.checkout.outcome }}"
+            echo "java:     \${{ steps.java.outcome }}"
+            echo "licenses: \${{ steps.licenses.outcome }}"
+            echo "keystore: \${{ steps.keystore.outcome }}"
+            echo "version:  \${{ steps.version.outcome }}"
+            echo "gradle:   \${{ steps.gradle-setup.outcome }}"
+            echo "build:    \${{ steps.build.outcome }}"
+            echo "release:  \${{ steps.release.outcome }}"
           } > ci-logs/step-status.txt
           if [ -f setup.log ]; then cp setup.log ci-logs/; fi
           if [ -f gradle-build.log ]; then
@@ -96,19 +132,6 @@ jobs:
           echo "FAILED $(date -u +%Y-%m-%dT%H:%M:%SZ) commit=$GITHUB_SHA" > ci-logs/LAST-BUILD.txt
           git add ci-logs
           git commit -m "ci: build gagal - log tersimpan"
-          git push origin ci-logs --force
-
-      - name: Catat build sukses
-        if: success()
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B ci-logs
-          mkdir -p ci-logs
-          echo "OK $(date -u +%Y-%m-%dT%H:%M:%SZ) commit=$GITHUB_SHA" > ci-logs/LAST-BUILD.txt
-          git add ci-logs
-          git commit -m "ci: build OK"
           git push origin ci-logs --force
 
       - name: Upload build reports on failure
@@ -121,9 +144,9 @@ jobs:
             **/build/outputs/**
           if-no-files-found: ignore
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-apk
-          path: app/build/outputs/apk/release/*.apk
-          retention-days: 30
+          name: meshly-apk
+          path: Meshly-*.apk
+          if-no-files-found: error

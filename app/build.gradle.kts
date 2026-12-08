@@ -7,16 +7,16 @@ plugins {
 }
 
 android {
-    namespace = "com.example.modelviewer"
+    namespace = "com.meshly.viewer"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.modelviewer"
+        applicationId = "com.meshly.viewer"
         // 26 = Android 8.0 (ikon adaptif berbasis XML butuh API 26).
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
 
         // Filament membawa file .so besar untuk tiap arsitektur CPU.
         // Semua HP modern (2017 ke atas) memakai arm64, jadi cukup satu ABI ini.
@@ -28,8 +28,9 @@ android {
     signingConfigs {
         create("ci") {
             storeFile = file("ci-release.jks")
+            storeType = "PKCS12"
             storePassword = "cloner3dviewer"
-            keyAlias = "cloner3d"
+            keyAlias = "meshly"
             keyPassword = "cloner3dviewer"
         }
     }
@@ -60,7 +61,6 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.05.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("io.github.sceneview:sceneview:4.18.0")

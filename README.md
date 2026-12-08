@@ -1,25 +1,29 @@
-# cloner- — 3D Model Viewer APK
+# Meshly — 3D Model Viewer (Android)
 
-Aplikasi Android untuk membuka file 3D model (GLB, glTF, STL, OBJ) langsung di HP.
-Stack: Kotlin + Jetpack Compose + SceneView 4.18.0 (Google Filament).
+Aplikasi Android untuk membuka file model 3D **.glb / .gltf** langsung di HP.
+Dibangun dengan Kotlin + Jetpack Compose + [SceneView/Filament](https://github.com/sceneview/sceneview).
 
-## Build APK
+## Download APK
 
-APK di-build otomatis oleh GitHub Actions setiap push ke branch `main`
-(workflow: `.github/workflows/build-apk.yml`). Download APK hasil build dari tab
-**Actions** → run workflow terbaru → bagian **Artifacts** → `app-debug-apk`.
+1. Buka halaman **Releases** di repo ini
+2. Download file `Meshly-vX.Y.apk` dari rilis terbaru
+3. Pasang di HP (Android 8.0 ke atas). Izinkan "install unknown apps" bila diminta.
 
-## Catatan versi
+APK ditandatangani dengan kunci tetap, jadi pembaruan bisa dipasang menimpa versi lama tanpa uninstall.
 
-- SceneView **4.18.0** dipilih karena rilis 4.19+ mensyaratkan compileSdk 37,
-  AGP 9.4+, Kotlin 2.3+, dan JVM target 21. Project ini memakai compileSdk 36,
-  AGP 8.13.0, Kotlin 2.2.21, JVM 17.
-- Untuk upgrade ke SceneView terbaru (4.79.0), naikkan `compileSdk` ke 37,
-  AGP ke 9.4.0+, Kotlin ke 2.3+, dan JVM target ke 21, lalu ganti dependency
-  menjadi `io.github.sceneview:sceneview:4.79.0`.
+## Fitur
 
-## Build lokal
+- Buka file GLB/glTF dari penyimpanan, atau dari aplikasi lain lewat "Open with"
+- Daftar file terakhir dibuka (klik untuk membuka lagi)
+- Putar otomatis (turntable) dan reset tampilan
+- Info file (nama + ukuran)
+- Build otomatis: setiap push ke main, GitHub Actions membuat APK baru + GitHub Release
 
-1. Buka di Android Studio, tunggu Gradle sync.
-2. Run di device/emulator, atau: `gradle :app:assembleDebug`
-3. APK ada di `app/build/outputs/apk/debug/`.
+## Format file
+
+- GLB / glTF: didukung penuh
+- STL / OBJ: belum didukung, konversi dulu ke GLB (misalnya via Blender: File → Export → glTF 2.0)
+
+## Build manual
+
+Buka di Android Studio (JDK 21) lalu Run, atau biarkan GitHub Actions membangun secara otomatis.
