@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,8 +15,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -23,9 +32,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
@@ -40,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -48,27 +61,42 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.android.filament.MaterialInstance
+import dev.romainguy.kotlin.math.Float3
 import io.github.sceneview.SceneView
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
 import io.github.sceneview.model.ModelInstance
+import io.github.sceneview.node.CameraNode as SvCameraNode
+import io.github.sceneview.node.LightNode as SvLightNode
 import io.github.sceneview.node.ModelNode
+import io.github.sceneview.node.Node
+import io.github.sceneview.node.RenderableNode as SvRenderableNode
 import io.github.sceneview.rememberCameraManipulator
 import io.github.sceneview.rememberCameraNode
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoader
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val BgColor = Color(0xFF0B1220)
+// ---------------------------------------------------------------------------
+// Palet warna premium (biru gelap + aksen cyan/ungu)
+// ---------------------------------------------------------------------------
+private val BgColor = Color(0xFF0A101E)
+private val BgColorTop = Color(0xFF101B30)
 private val CardBg = Color(0xFF152238)
+private val CardBgSoft = Color(0xFF132036)
 private val Accent = Color(0xFF38BDF8)
+private val Accent2 = Color(0xFFA78BFA)
 private val AccentDark = Color(0xFF06283D)
 private val Muted = Color(0xFF9FB3C8)
+private val LineColor = Color(0x26FFFFFF)
 
 private sealed interface UiState {
     data object Empty : UiState
@@ -79,6 +107,90 @@ private sealed interface UiState {
 
 private data class RecentEntry(val uri: String, val name: String, val size: Long, val ts: Long)
 
+// ---------------------------------------------------------------------------
+// Statistik model hasil parse JSON glTF (ala "inspektur" di Blender)
+// ---------------------------------------------------------------------------
+private data class ModelStats(
+    val generator: String?,
+    val nodeCount: Int,
+    val meshCount: Int,
+    val primitiveCount: Int,
+    val vertices: Long,
+    val triangles: Long,
+    val materialCount: Int,
+    val textureCount: Int,
+    val animationCount: Int,
+    val skinCount: Int
+)
+
+private fun parseModelStats(bytes: ByteArray): ModelStats? = try {
+    val json: JSONObject = if (
+        bytes.size >= 12 && bytes.copyOfRange(0, 4).toString(Charsets.US_ASCII) == "glTF"
+    ) {
+        // GLB biner: chunk JSON disimpan setelah 12 byte header.
+        val buf = ByteBuffer.wrap(bytes, 12, bytes.size - 12).order(ByteOrder.LITTLE_ENDIAN)
+        val chunkLen = buf.int
+        val chunkType = ByteArray(4)
+        buf.get(chunkType)
+        val type = String(chunkType, Charsets.US_ASCII)
+        require(type == "JSON") { "chunk bukan JSON" }
+        val take = minOf(chunkLen, buf.remaining())
+        val chunkData = ByteArray(take)
+        buf.get(chunkData)
+        JSONObject(String(chunkData, Charsets.UTF_8))
+    } else {
+        JSONObject(String(bytes, Charsets.UTF_8))
+    }
+
+    val accessors = json.optJSONArray("accessors")
+    var vertices = 0L
+    var triangles = 0L
+    var primitives = 0
+    val meshes = json.optJSONArray("meshes")
+    if (meshes != null) {
+        for (m in 0 until meshes.length()) {
+            val mesh = meshes.optJSONObject(m) ?: continue
+            val prims = mesh.optJSONArray("primitives") ?: continue
+            for (p in 0 until prims.length()) {
+                val prim = prims.optJSONObject(p) ?: continue
+                primitives++
+                val attrs = prim.optJSONObject("attributes")
+                val posIdx = attrs?.optInt("POSITION", -1) ?: -1
+                if (posIdx in 0 until (accessors?.length() ?: 0)) {
+                    vertices += accessors!!.optJSONObject(posIdx)?.optLong("count", 0L) ?: 0L
+                }
+                val mode = prim.optInt("mode", 4)
+                if (mode == 4) {
+                    val idxAccessor = prim.optInt("indices", -1)
+                    if (idxAccessor in 0 until (accessors?.length() ?: 0)) {
+                        val c = accessors!!.optJSONObject(idxAccessor)?.optLong("count", 0L) ?: 0L
+                        triangles += c / 3
+                    }
+                }
+            }
+        }
+    }
+
+    val asset = json.optJSONObject("asset")
+    ModelStats(
+        generator = asset?.optString("generator")?.takeIf { it.isNotBlank() },
+        nodeCount = json.optJSONArray("nodes")?.length() ?: 0,
+        meshCount = meshes?.length() ?: 0,
+        primitiveCount = primitives,
+        vertices = vertices,
+        triangles = triangles,
+        materialCount = json.optJSONArray("materials")?.length() ?: 0,
+        textureCount = json.optJSONArray("textures")?.length() ?: 0,
+        animationCount = json.optJSONArray("animations")?.length() ?: 0,
+        skinCount = json.optJSONArray("skins")?.length() ?: 0
+    )
+} catch (e: Exception) {
+    null
+}
+
+// ---------------------------------------------------------------------------
+// Util kecil
+// ---------------------------------------------------------------------------
 private fun loadRecents(prefs: SharedPreferences): List<RecentEntry> {
     return try {
         val arr = JSONArray(prefs.getString("recents", "[]") ?: "[]")
@@ -111,6 +223,96 @@ private fun fmtSize(bytes: Long): String = when {
     else -> bytes.toString() + " B"
 }
 
+private fun fmtNum(n: Long): String = when {
+    n >= 1_000_000 -> String.format("%.1f jt", n / 1_000_000.0)
+    n >= 10_000 -> String.format("%.1f rb", n / 1_000.0)
+    else -> n.toString()
+}
+
+private fun fmt3(v: Float3, scale: Float = 1f, unit: String = ""): String =
+    "%.2f × %.2f × %.2f%s".format(
+        (v.x * scale * 100).roundToInt() / 100f,
+        (v.y * scale * 100).roundToInt() / 100f,
+        (v.z * scale * 100).roundToInt() / 100f,
+        unit
+    )
+
+private data class NodeRow(val index: Int, val node: Node, val depth: Int, val type: String)
+
+private fun nodeTypeLabel(node: Node): String = when (node) {
+    is SvRenderableNode -> "Mesh"
+    is SvLightNode -> "Lampu"
+    is SvCameraNode -> "Kamera"
+    else -> "Grup"
+}
+
+// ---------------------------------------------------------------------------
+// Komponen UI kecil bergaya premium
+// ---------------------------------------------------------------------------
+@Composable
+private fun GlassCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .background(CardBgSoft.copy(alpha = 0.88f), RoundedCornerShape(16.dp))
+            .border(1.dp, LineColor, RoundedCornerShape(16.dp))
+    ) { content() }
+}
+
+@Composable
+private fun PillButton(
+    label: String,
+    active: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .background(
+                if (active) Accent.copy(alpha = 0.22f) else CardBg.copy(alpha = 0.82f),
+                RoundedCornerShape(50)
+            )
+            .border(
+                1.dp,
+                if (active) Accent.copy(alpha = 0.8f) else LineColor,
+                RoundedCornerShape(50)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+    ) {
+        Text(
+            label,
+            color = if (active) Accent else Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun StatCell(label: String, value: String) {
+    GlassCard(Modifier.padding(4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(value, color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Spacer(Modifier.height(2.dp))
+            Text(label, color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Text(label, color = Muted, fontSize = 13.sp, modifier = Modifier.width(130.dp))
+        Text(value, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Layar utama
+// ---------------------------------------------------------------------------
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ViewerScreen(initialUri: Uri?) {
@@ -123,21 +325,45 @@ fun ViewerScreen(initialUri: Uri?) {
     var loadedName by remember { mutableStateOf<String?>(null) }
     var loadedSize by remember { mutableStateOf<Long?>(null) }
     var recents by remember { mutableStateOf(loadRecents(prefs)) }
+    var modelStats by remember { mutableStateOf<ModelStats?>(null) }
 
-    // Turntable (putar otomatis) dan reset tampilan.
+    var modelNode by remember { mutableStateOf<ModelNode?>(null) }
     var spin by remember { mutableStateOf(false) }
+    var spinSpeed by remember { mutableStateOf(45f) }
     var viewKey by remember { mutableIntStateOf(0) }
-    var turntableNode by remember { mutableStateOf<ModelNode?>(null) }
     val lastFrame = remember { longArrayOf(0L) }
+
+    // Inspektur
+    var inspectorOpen by remember { mutableStateOf(false) }
+    var inspectorTab by remember { mutableIntStateOf(0) } // 0 Info, 1 Node, 2 Anim, 3 Karakter
+    var nodeRows by remember { mutableStateOf<List<NodeRow>>(emptyList()) }
+    var selectedNodeIndex by remember { mutableIntStateOf(-1) }
+    var hiddenIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var animList by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+    var animState by remember { mutableStateOf<Map<Int, String>>(emptyMap()) } // "main"/"jeda"/"stop"
+    var animSpeed by remember { mutableStateOf(1f) }
+    var autoPlay by remember { mutableStateOf(true) }
 
     val scope = rememberCoroutineScope()
     val engine = rememberEngine()
     val modelLoader = rememberModelLoader(engine)
 
+    fun stopAllAnims(node: ModelNode) {
+        for (i in 0 until node.animationCount) node.stopAnimation(i)
+    }
+
+    fun playAllAnims(node: ModelNode) {
+        for (i in 0 until node.animationCount) {
+            node.playAnimation(i, speed = animSpeed, loop = true)
+        }
+        animState = (0 until node.animationCount).associateWith { "main" }
+    }
+
     fun open(uri: Uri) {
         modelUri = uri
         uiState = UiState.Loading
         modelInstance = null
+        modelStats = null
         scope.launch {
             try {
                 // Izin baca permanen supaya file bisa dibuka lagi dari daftar "File terakhir".
@@ -169,12 +395,18 @@ fun ViewerScreen(initialUri: Uri?) {
                     )
                 }
 
+                modelStats = withContext(Dispatchers.Default) { parseModelStats(bytes) }
+
                 // createModelInstance wajib jalan di thread utama (Filament).
                 modelInstance = modelLoader.createModelInstance(ByteBuffer.wrap(bytes))
                 loadedName = uri.lastPathSegment?.substringAfterLast('/') ?: "model"
                 loadedSize = bytes.size.toLong()
                 viewKey++
                 spin = false
+                selectedNodeIndex = -1
+                hiddenIndices = emptySet()
+                animList = emptyList()
+                animState = emptyMap()
                 uiState = UiState.Ready
 
                 // Simpan ke daftar file terakhir (maksimal 5).
@@ -197,6 +429,24 @@ fun ViewerScreen(initialUri: Uri?) {
         initialUri?.let { open(it) }
     }
 
+    // Setelah node model siap: bangun pohon node + daftar animasi.
+    LaunchedEffect(modelNode) {
+        val node = modelNode ?: return@LaunchedEffect
+        val rows = ArrayList<NodeRow>()
+        fun walk(n: Node, depth: Int) {
+            rows.add(NodeRow(rows.size, n, depth, nodeTypeLabel(n)))
+            n.childNodes.forEach { child -> walk(child, depth + 1) }
+        }
+        node.childNodes.forEach { child -> walk(child, 0) }
+        nodeRows = rows
+        val names = ArrayList<Pair<Int, String>>()
+        for (i in 0 until node.animationCount) {
+            names.add(i to node.animator.getAnimationName(i))
+        }
+        animList = names
+        if (autoPlay && names.isNotEmpty()) playAllAnims(node)
+    }
+
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Accent,
@@ -205,12 +455,20 @@ fun ViewerScreen(initialUri: Uri?) {
         )
     ) {
         Scaffold(
-            containerColor = BgColor,
+            containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
                     title = {
                         Column {
-                            Text("Meshly", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Meshly", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.White)
+                                Spacer(Modifier.width(6.dp))
+                                Box(
+                                    Modifier
+                                        .size(8.dp)
+                                        .background(Accent, CircleShape)
+                                )
+                            }
                             if (loadedName != null) {
                                 Text(
                                     (loadedName ?: "") + "  ·  " + fmtSize(loadedSize ?: 0),
@@ -222,19 +480,20 @@ fun ViewerScreen(initialUri: Uri?) {
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = BgColor),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     actions = {
-                        TextButton(onClick = { spin = !spin }) {
-                            Text(if (spin) "Stop putar" else "Putar", color = Accent)
-                        }
+                        PillButton(
+                            label = if (spin) "⏸ Putar" else "▶ Putar",
+                            active = spin,
+                            onClick = { spin = !spin }
+                        )
+                        Spacer(Modifier.width(6.dp))
                         if (uiState is UiState.Ready) {
-                            TextButton(onClick = { viewKey++ }) {
-                                Text("Reset", color = Accent)
-                            }
+                            PillButton("↺ Reset", onClick = { viewKey++ })
+                            Spacer(Modifier.width(6.dp))
                         }
-                        TextButton(onClick = { openDocument.launch(arrayOf("*/*")) }) {
-                            Text("Buka", color = Accent)
-                        }
+                        PillButton("＋ Buka", onClick = { openDocument.launch(arrayOf("*/*")) })
+                        Spacer(Modifier.width(4.dp))
                     },
                 )
             },
@@ -258,26 +517,41 @@ fun ViewerScreen(initialUri: Uri?) {
                         )
                     },
                     onFrame = { frameTimeNanos ->
-                        val node = turntableNode
+                        val node = modelNode
                         if (spin && node != null) {
                             val dt = if (lastFrame[0] == 0L) 0f else (frameTimeNanos - lastFrame[0]) / 1_000_000_000f
-                            node.rotation = Rotation(0f, (node.rotation.y + dt * 45f) % 360f, 0f)
+                            node.rotation = Rotation(0f, (node.rotation.y + dt * spinSpeed) % 360f, 0f)
                         }
                         lastFrame[0] = frameTimeNanos
                     },
                 ) {
-                    // ModelNode adalah member dari blok ini; composablenya tidak perlu import.
                     key(viewKey) {
                         modelInstance?.let { inst ->
                             ModelNode(
                                 modelInstance = inst,
                                 scaleToUnits = 1f,
-                                autoAnimate = true,
-                                apply = { turntableNode = this },
+                                autoAnimate = false,
+                                apply = { modelNode = this },
                             )
                         }
                     }
                 }
+
+                // Gradasi lembut di atas & bawah supaya UI terasa menyatu (efek kaca).
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(72.dp)
+                        .align(Alignment.TopCenter)
+                        .background(Brush.verticalGradient(listOf(BgColorTop.copy(alpha = 0.9f), Color.Transparent)))
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(96.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, BgColor.copy(alpha = 0.95f))))
+                )
 
                 when (val s = uiState) {
                     UiState.Empty -> Column(
@@ -288,15 +562,27 @@ fun ViewerScreen(initialUri: Uri?) {
                             .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        Box(
+                            Modifier
+                                .size(72.dp)
+                                .background(
+                                    Brush.linearGradient(listOf(Accent, Accent2)),
+                                    RoundedCornerShape(22.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("M", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                        }
+                        Spacer(Modifier.height(14.dp))
                         Text("Meshly", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            "Buka file model 3D .glb langsung di HP",
+                            "Inspektur & viewer model 3D .glb di HP",
                             color = Muted,
                             textAlign = TextAlign.Center,
                         )
                         if (recents.isNotEmpty()) {
-                            Spacer(Modifier.height(24.dp))
+                            Spacer(Modifier.height(26.dp))
                             Text("File terakhir", color = Muted, style = MaterialTheme.typography.labelLarge)
                             Spacer(Modifier.height(8.dp))
                             recents.forEach { entry ->
@@ -306,12 +592,21 @@ fun ViewerScreen(initialUri: Uri?) {
                                         .fillMaxWidth()
                                         .padding(vertical = 4.dp),
                                     shape = RoundedCornerShape(14.dp),
-                                    colors = CardDefaults.cardColors(containerColor = CardBg),
+                                    colors = CardDefaults.cardColors(containerColor = CardBg.copy(alpha = 0.9f)),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(14.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
+                                        Box(
+                                            Modifier
+                                                .size(34.dp)
+                                                .background(AccentDark, RoundedCornerShape(10.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("◈", color = Accent, fontSize = 16.sp)
+                                        }
+                                        Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(
                                                 entry.name,
@@ -375,19 +670,366 @@ fun ViewerScreen(initialUri: Uri?) {
                     UiState.Ready -> Unit
                 }
 
-                Button(
-                    onClick = { openDocument.launch(arrayOf("*/*")) },
+                // Baris tombol melayang di bawah.
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentDark),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center
                 ) {
-                    Text(
-                        if (modelUri == null) "Buka file .glb" else "Buka file lain",
-                        fontWeight = FontWeight.SemiBold,
+                    PillButton(
+                        label = if (modelUri == null) "📁 Buka file .glb" else "📁 Buka file lain",
+                        onClick = { openDocument.launch(arrayOf("*/*")) }
                     )
+                    if (uiState is UiState.Ready) {
+                        Spacer(Modifier.width(10.dp))
+                        PillButton(
+                            label = "🔍 Inspektur",
+                            active = inspectorOpen,
+                            onClick = { inspectorOpen = true }
+                        )
+                    }
+                }
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // Panel inspektur (ala Blender: info, node, animasi, karakter)
+        // -------------------------------------------------------------------
+        if (inspectorOpen && uiState is UiState.Ready) {
+            ModalBottomSheet(
+                onDismissRequest = { inspectorOpen = false },
+                containerColor = Color(0xFF0F1A2E),
+            ) {
+                val node = modelNode
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    // Tab
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("📊 Info", "🧩 Node", "🎬 Anim", "🦴 Karakter").forEachIndexed { i, label ->
+                            PillButton(label, active = inspectorTab == i, modifier = Modifier.weight(1f)) {
+                                inspectorTab = i
+                            }
+                        }
+                    }
+
+                    when (inspectorTab) {
+                        // ---------------- INFO ----------------
+                        0 -> Column(
+                            Modifier
+                                .heightIn(max = 430.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            val stats = modelStats
+                            if (stats != null) {
+                                Row(Modifier.fillMaxWidth()) {
+                                    Box(Modifier.weight(1f)) { StatCell("Nodes", stats.nodeCount.toString()) }
+                                    Box(Modifier.weight(1f)) { StatCell("Meshes", stats.meshCount.toString()) }
+                                    Box(Modifier.weight(1f)) { StatCell("Triangles", fmtNum(stats.triangles)) }
+                                }
+                                Row(Modifier.fillMaxWidth()) {
+                                    Box(Modifier.weight(1f)) { StatCell("Vertices", fmtNum(stats.vertices)) }
+                                    Box(Modifier.weight(1f)) { StatCell("Materials", stats.materialCount.toString()) }
+                                    Box(Modifier.weight(1f)) { StatCell("Textures", stats.textureCount.toString()) }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                GlassCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(14.dp)) {
+                                        InfoLine("Nama", loadedName ?: "-")
+                                        InfoLine("Ukuran file", fmtSize(loadedSize ?: 0))
+                                        InfoLine("Primitives", stats.primitiveCount.toString())
+                                        InfoLine("Dimensi", node?.let { fmt3(it.size, unit = " cm") } ?: "-")
+                                        InfoLine("Generator", stats.generator ?: "tidak dicantumkan")
+                                        if (node != null && node.materialVariantNames.isNotEmpty()) {
+                                            InfoLine("Varian material", node.materialVariantNames.joinToString(", "))
+                                        }
+                                    }
+                                }
+                            } else {
+                                GlassCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(14.dp)) {
+                                        InfoLine("Nama", loadedName ?: "-")
+                                        InfoLine("Ukuran file", fmtSize(loadedSize ?: 0))
+                                        InfoLine("Dimensi", node?.let { fmt3(it.size, unit = " cm") } ?: "-")
+                                        InfoLine("Animasi", (node?.animationCount ?: 0).toString())
+                                        InfoLine("Skins", (node?.skinCount ?: 0).toString())
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(12.dp))
+                            Text("Putar otomatis (turntable)", color = Muted, fontSize = 13.sp)
+                            Slider(
+                                value = spinSpeed,
+                                onValueChange = { spinSpeed = it },
+                                valueRange = 0f..180f,
+                            )
+                            Text(
+                                "Kecepatan: " + spinSpeed.roundToInt() + "°/detik",
+                                color = Muted,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Spacer(Modifier.height(16.dp))
+                        }
+
+                        // ---------------- NODE ----------------
+                        1 -> Column {
+                            if (selectedNodeIndex >= 0) {
+                                val row = nodeRows.firstOrNull { it.index == selectedNodeIndex }
+                                if (row != null) {
+                                    GlassCard(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                        Column(Modifier.padding(14.dp)) {
+                                            Text(
+                                                row.node.name ?: "Node " + row.index,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            InfoLine("Tipe", row.type)
+                                            InfoLine("Anak", row.node.childNodes.size.toString() + " node")
+                                            InfoLine("Posisi", fmt3(row.node.worldPosition))
+                                            if (row.node is SvRenderableNode) {
+                                                val mats = (row.node as SvRenderableNode).materialInstances
+                                                InfoLine(
+                                                    "Material",
+                                                    mats.map { it.name.ifBlank { "(tanpa nama)" } }
+                                                        .distinct().joinToString(", ").ifBlank { "-" }
+                                                )
+                                                val morphs = (row.node as? ModelNode.ChildNode)?.morphTargetNames ?: emptyList()
+                                                if (morphs.isNotEmpty()) {
+                                                    InfoLine("Morph targets", morphs.joinToString(", "))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                                items(nodeRows, key = { it.index }) { row ->
+                                    val selected = row.index == selectedNodeIndex
+                                    val hidden = row.index in hiddenIndices
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { selectedNodeIndex = row.index }
+                                            .background(
+                                                if (selected) Accent.copy(alpha = 0.16f) else Color.Transparent,
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .padding(
+                                                start = (10 + row.depth * 16).dp,
+                                                end = 8.dp,
+                                                top = 8.dp,
+                                                bottom = 8.dp
+                                            ),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            if (row.type == "Mesh") "◆" else "◇",
+                                            color = if (row.type == "Mesh") Accent else Muted,
+                                            fontSize = 12.sp
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                row.node.name ?: "Node " + row.index,
+                                                color = if (hidden) Muted else Color.White,
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(row.type, color = Muted, fontSize = 11.sp)
+                                        }
+                                        if (row.type == "Mesh") {
+                                            Text(
+                                                "👁",
+                                                color = if (hidden) Color(0x55FFFFFF) else Accent,
+                                                fontSize = 15.sp,
+                                                modifier = Modifier
+                                                    .clickable {
+                                                        val rn = row.node as SvRenderableNode
+                                                        val vis = row.index in hiddenIndices
+                                                        rn.setLayerVisible(vis)
+                                                        hiddenIndices =
+                                                            if (vis) hiddenIndices - row.index else hiddenIndices + row.index
+                                                    }
+                                                    .padding(6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "Ketuk node untuk detail · ketuk 👁 untuk sembunyikan/tampilkan mesh",
+                                color = Muted, fontSize = 11.sp
+                            )
+                            Spacer(Modifier.height(16.dp))
+                        }
+
+                        // ---------------- ANIMASI ----------------
+                        2 -> Column(
+                            Modifier
+                                .heightIn(max = 430.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            val node = modelNode
+                            if (node == null || animList.isEmpty()) {
+                                Text(
+                                    "Model ini tidak punya animasi.",
+                                    color = Muted, fontSize = 14.sp
+                                )
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Putar semua otomatis", color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                    Switch(
+                                        checked = autoPlay,
+                                        onCheckedChange = { checked ->
+                                            autoPlay = checked
+                                            if (checked) playAllAnims(node) else stopAllAnims(node)
+                                        },
+                                        colors = SwitchDefaults.colors(checkedTrackColor = Accent)
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text("Kecepatan animasi", color = Muted, fontSize = 13.sp)
+                                Row(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(0.5f, 1f, 2f).forEach { sp ->
+                                        PillButton(
+                                            label = if (sp == 0.5f) "0.5x" else if (sp == 1f) "1x" else "2x",
+                                            active = animSpeed == sp,
+                                            onClick = {
+                                                animSpeed = sp
+                                                animState.forEach { (idx, st) ->
+                                                    if (st == "main") node.setAnimationSpeed(idx, sp)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                animList.forEach { (idx, name) ->
+                                    val st = animState[idx] ?: "stop"
+                                    GlassCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                        Row(
+                                            Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    name,
+                                                    color = Color.White,
+                                                    fontSize = 14.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    when (st) {
+                                                        "main" -> "▶ memutar"
+                                                        "jeda" -> "⏸ dijeda"
+                                                        else -> "⏹ berhenti"
+                                                    } + "  ·  " + fmtNum(
+                                                        (node.animator.getAnimationDuration(idx) * 1000).toLong()
+                                                    ) + " ms",
+                                                    color = Muted, fontSize = 11.sp
+                                                )
+                                            }
+                                            PillButton(
+                                                "▶",
+                                                active = st == "main",
+                                                onClick = {
+                                                    node.playAnimation(idx, speed = animSpeed, loop = true)
+                                                    animState = animState + (idx to "main")
+                                                }
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            PillButton(
+                                                "⏸",
+                                                active = st == "jeda",
+                                                onClick = {
+                                                    node.setAnimationSpeed(idx, 0f)
+                                                    animState = animState + (idx to "jeda")
+                                                }
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            PillButton(
+                                                "⏹",
+                                                active = st == "stop",
+                                                onClick = {
+                                                    node.stopAnimation(idx)
+                                                    animState = animState + (idx to "stop")
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+
+                        // ---------------- KARAKTER / RIG ----------------
+                        3 -> Column(
+                            Modifier
+                                .heightIn(max = 430.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            val node = modelNode
+                            if (node == null || node.skinCount == 0) {
+                                Text(
+                                    "Model ini tidak punya rig/skin (bukan karakter ber-tulang). " +
+                                        "Sembunyikan bagian karakter lewat tab Node.",
+                                    color = Muted, fontSize = 14.sp
+                                )
+                            } else {
+                                for (i in 0 until node.skinCount) {
+                                    GlassCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                        Column(Modifier.padding(14.dp)) {
+                                            Text(
+                                                node.skinNames.getOrElse(i) { "Skin " + i },
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 14.sp,
+                                            )
+                                            InfoLine("Tulang (joints)", node.getJointCount(i).toString())
+                                        }
+                                    }
+                                }
+                            }
+                            // Morph targets per submesh (ekspresi wajah dsb.)
+                            val morphRows = nodeRows.filter { it.node is SvRenderableNode }
+                                .mapNotNull { r ->
+                                    val m = (r.node as? ModelNode.ChildNode)?.morphTargetNames ?: emptyList()
+                                    if (m.isEmpty()) null else (r.node.name ?: "Mesh") to m
+                                }
+                            if (morphRows.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text("Morph targets", color = Muted, style = MaterialTheme.typography.labelLarge)
+                                Spacer(Modifier.height(4.dp))
+                                morphRows.forEach { (meshName, targets) ->
+                                    GlassCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                        Column(Modifier.padding(14.dp)) {
+                                            Text(meshName, color = Color.White, fontSize = 14.sp)
+                                            Text(
+                                                targets.joinToString(", "),
+                                                color = Muted, fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                    }
                 }
             }
         }

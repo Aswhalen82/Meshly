@@ -15,8 +15,8 @@ android {
         // 26 = Android 8.0 (ikon adaptif berbasis XML butuh API 26).
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
 
         // Filament membawa file .so besar untuk tiap arsitektur CPU.
         // Semua HP modern (2017 ke atas) memakai arm64, jadi cukup satu ABI ini.
