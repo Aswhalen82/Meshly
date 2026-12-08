@@ -3,9 +3,8 @@ name: Build APK
 on:
   push:
     branches: [main]
-  workflow_dispatch:
+  workflow_dispatch
 
-# Token CI butuh izin push untuk menyimpan status/log build ke branch ci-logs.
 permissions:
   contents: write
 
@@ -16,7 +15,6 @@ jobs:
       - id: checkout
         uses: actions/checkout@v4
 
-      # SceneView 4.18.0 butuh JDK 21 (library dikompilasi Java 21).
       - id: java
         name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -24,59 +22,58 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # TIDAK pakai android-actions/setup-android@v3: action itu rusak di runner
-      # ubuntu-latest sekarang (mencoba memasang paket "tools" lama yang sudah
-      # dihapus Google, sdkmanager langsung exit 1). Runner GitHub sudah punya
-      # Android SDK lengkap di $ANDROID_HOME — cukup terima lisensinya.
-
+      # Runner GitHub sudah punya Android SDK lengkap; cukup terima lisensinya.
+      # (android-actions/setup-android@v3 tidak dipakai: rusak di runner terbaru.)
       - id: licenses
-        name: Accept Android licenses
+        name: Terima lisensi Android SDK
         shell: bash
         run: |
+          set -o pipefail
           {
-            echo "ANDROID_HOME=$ANDROID_HOME"
-            ls "$ANDROID_HOME" || true
             SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
             if [ ! -x "$SDKM" ]; then
               SDKM=$(find "$ANDROID_HOME" -name sdkmanager -path '*/bin/*' 2>/dev/null | head -n 1)
             fi
             echo "sdkmanager: $SDKM"
-            if [ -z "$SDKM" ] || [ ! -x "$SDKM" ]; then
-              echo "sdkmanager TIDAK ditemukan"
-              exit 1
-            fi
-            yes | "$SDKM" --licenses || echo "(lanjut walau ada lisensi yang belum terima — AGP akan lapor kalau perlu)"
+            if [ -z "$SDKM" ] || [ ! -x "$SDKM" ]; then echo "sdkmanager TIDAK ditemukan"; exit 1; fi
+            yes | "$SDKM" --licenses || echo "(lanjut walau ada lisensi yang belum diterima)"
           } 2>&1 | tee setup.log
 
-      # Gradle 8.14.5 = versi yang dipakai project SceneView 4.18.0 sendiri.
-      # -f = curl gagal kalau 404; --retry 3 = coba lagi kalau jaringan tersendat.
+      - id: keystore
+        name: Buat keystore release (self-signed)
+        shell: bash
+        run: |
+          set -o pipefail
+          keytool -genkeypair -v -keystore app/ci-release.jks -storepass cloner3dviewer -keypass cloner3dviewer -alias cloner3d -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Cloner 3D Viewer" 2>&1 | tee -a setup.log
+
       - id: gradle-setup
         name: Install Gradle 8.14.5
         shell: bash
         run: |
+          set -o pipefail
           {
             echo "=== Download Gradle ==="
             curl -fSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-8.14.5-bin.zip
             echo "=== Unzip ==="
             unzip -q gradle.zip -d /opt
-            ls -la /opt | grep gradle
             echo "/opt/gradle-8.14.5/bin" >> "$GITHUB_PATH"
           } 2>&1 | tee -a setup.log
 
       - id: build
-        name: Build debug APK
+        name: Build APK release (signed)
         shell: bash
         run: |
+          set -o pipefail
           {
-            echo "=== java -version ==="
+            echo "=== java ==="
             java -version
-            echo "=== gradle --version ==="
+            echo "=== gradle ==="
             /opt/gradle-8.14.5/bin/gradle --version
           } 2>&1 | tee -a setup.log
-          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle-build.log
+          gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee gradle-build.log
+          ls -lh app/build/outputs/apk/release/
 
-      # Kalau GAGAL: catat step mana yang gagal + simpan semua log ke branch ci-logs.
-      - name: Simpan log build yang gagal
+      - name: Simpan log jika gagal
         if: failure()
         shell: bash
         run: |
@@ -85,24 +82,22 @@ jobs:
           git checkout -B ci-logs
           mkdir -p ci-logs
           {
-            echo "checkout:     ${{ steps.checkout.outcome }}"
-            echo "java:         ${{ steps.java.outcome }}"
-            echo "licenses:     ${{ steps.licenses.outcome }}"
-            echo "gradle-setup: ${{ steps.gradle-setup.outcome }}"
-            echo "build:        ${{ steps.build.outcome }}"
+            echo "checkout: ${{ steps.checkout.outcome }}"
+            echo "java:     ${{ steps.java.outcome }}"
+            echo "licenses: ${{ steps.licenses.outcome }}"
+            echo "keystore: ${{ steps.keystore.outcome }}"
+            echo "gradle:   ${{ steps.gradle-setup.outcome }}"
+            echo "build:    ${{ steps.build.outcome }}"
           } > ci-logs/step-status.txt
-          if [ -f setup.log ]; then cp setup.log ci-logs/; else echo "(setup.log tidak ada)" > ci-logs/setup.log; fi
+          if [ -f setup.log ]; then cp setup.log ci-logs/; fi
           if [ -f gradle-build.log ]; then
-            cp gradle-build.log "ci-logs/build-gagal-$(date -u +%Y%m%d-%H%M%S).log"
-          else
-            echo "Step gradle belum sempat jalan." > "ci-logs/build-gagal-$(date -u +%Y%m%d-%H%M%S).log"
+            cp gradle-build.log ci-logs/build-gagal.log
           fi
           echo "FAILED $(date -u +%Y-%m-%dT%H:%M:%SZ) commit=$GITHUB_SHA" > ci-logs/LAST-BUILD.txt
           git add ci-logs
           git commit -m "ci: build gagal - log tersimpan"
           git push origin ci-logs --force
 
-      # Kalau BERHASIL: tulis penanda sukses ke branch ci-logs.
       - name: Catat build sukses
         if: success()
         shell: bash
@@ -111,7 +106,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B ci-logs
           mkdir -p ci-logs
-          rm -f ci-logs/build-gagal-*.log
           echo "OK $(date -u +%Y-%m-%dT%H:%M:%SZ) commit=$GITHUB_SHA" > ci-logs/LAST-BUILD.txt
           git add ci-logs
           git commit -m "ci: build OK"
@@ -124,12 +118,12 @@ jobs:
           name: build-reports
           path: |
             **/build/reports/**
-            **/build/outputs/logs/**
+            **/build/outputs/**
           if-no-files-found: ignore
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact
         with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: app-release-apk
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 30
