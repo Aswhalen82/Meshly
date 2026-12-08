@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,7 +62,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.android.filament.MaterialInstance
 import dev.romainguy.kotlin.math.Float3
 import io.github.sceneview.SceneView
 import io.github.sceneview.math.Position
@@ -86,7 +86,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // ---------------------------------------------------------------------------
-// Palet warna premium (biru gelap + aksen cyan/ungu)
+// Palet warna (biru gelap + aksen cyan/ungu)
 // ---------------------------------------------------------------------------
 private val BgColor = Color(0xFF0A101E)
 private val BgColorTop = Color(0xFF101B30)
@@ -98,6 +98,8 @@ private val AccentDark = Color(0xFF06283D)
 private val Muted = Color(0xFF9FB3C8)
 private val LineColor = Color(0x26FFFFFF)
 
+private const val APP_VERSION = "1.4"
+
 private sealed interface UiState {
     data object Empty : UiState
     data object Loading : UiState
@@ -108,7 +110,7 @@ private sealed interface UiState {
 private data class RecentEntry(val uri: String, val name: String, val size: Long, val ts: Long)
 
 // ---------------------------------------------------------------------------
-// Statistik model hasil parse JSON glTF (ala "inspektur" di Blender)
+// Statistik model hasil parse JSON glTF
 // ---------------------------------------------------------------------------
 private data class ModelStats(
     val generator: String?,
@@ -229,11 +231,11 @@ private fun fmtNum(n: Long): String = when {
     else -> n.toString()
 }
 
-private fun fmt3(v: Float3, scale: Float = 1f, unit: String = ""): String =
+private fun fmt3(v: Float3, unit: String = ""): String =
     "%.2f × %.2f × %.2f%s".format(
-        (v.x * scale * 100).roundToInt() / 100f,
-        (v.y * scale * 100).roundToInt() / 100f,
-        (v.z * scale * 100).roundToInt() / 100f,
+        (v.x * 100).roundToInt() / 100f,
+        (v.y * 100).roundToInt() / 100f,
+        (v.z * 100).roundToInt() / 100f,
         unit
     )
 
@@ -247,7 +249,7 @@ private fun nodeTypeLabel(node: Node): String = when (node) {
 }
 
 // ---------------------------------------------------------------------------
-// Komponen UI kecil bergaya premium
+// Komponen UI kecil
 // ---------------------------------------------------------------------------
 @Composable
 private fun GlassCard(
@@ -335,7 +337,7 @@ fun ViewerScreen(initialUri: Uri?) {
 
     // Inspektur
     var inspectorOpen by remember { mutableStateOf(false) }
-    var inspectorTab by remember { mutableIntStateOf(0) } // 0 Info, 1 Node, 2 Anim, 3 Karakter
+    var inspectorTab by remember { mutableIntStateOf(0) } // 0 Info, 1 Node, 2 Animasi, 3 Karakter
     var nodeRows by remember { mutableStateOf<List<NodeRow>>(emptyList()) }
     var selectedNodeIndex by remember { mutableIntStateOf(-1) }
     var hiddenIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
@@ -343,6 +345,11 @@ fun ViewerScreen(initialUri: Uri?) {
     var animState by remember { mutableStateOf<Map<Int, String>>(emptyMap()) } // "main"/"jeda"/"stop"
     var animSpeed by remember { mutableStateOf(1f) }
     var autoPlay by remember { mutableStateOf(true) }
+
+    // Bongkar bagian (explode view ala Blender Separate)
+    var explode by remember { mutableStateOf(0f) }
+    var explodePanelOpen by remember { mutableStateOf(false) }
+    var basePositions by remember { mutableStateOf<Map<Int, Position>>(emptyMap()) }
 
     val scope = rememberCoroutineScope()
     val engine = rememberEngine()
@@ -357,6 +364,35 @@ fun ViewerScreen(initialUri: Uri?) {
             node.playAnimation(i, speed = animSpeed, loop = true)
         }
         animState = (0 until node.animationCount).associateWith { "main" }
+    }
+
+    fun showAllMeshes() {
+        nodeRows.forEach { r ->
+            if (r.node is SvRenderableNode) (r.node as SvRenderableNode).setLayerVisible(true)
+        }
+        hiddenIndices = emptySet()
+    }
+
+    fun isolateMesh(rowIndex: Int) {
+        nodeRows.forEach { r ->
+            if (r.node is SvRenderableNode) {
+                val vis = r.index == rowIndex
+                (r.node as SvRenderableNode).setLayerVisible(vis)
+            }
+        }
+        hiddenIndices = nodeRows
+            .filter { it.node is SvRenderableNode && it.index != rowIndex }
+            .map { it.index }
+            .toSet()
+        selectedNodeIndex = rowIndex
+    }
+
+    fun hideMesh(rowIndex: Int) {
+        val row = nodeRows.firstOrNull { it.index == rowIndex } ?: return
+        if (row.node is SvRenderableNode) {
+            (row.node as SvRenderableNode).setLayerVisible(false)
+            hiddenIndices = hiddenIndices + rowIndex
+        }
     }
 
     fun open(uri: Uri) {
@@ -403,6 +439,8 @@ fun ViewerScreen(initialUri: Uri?) {
                 loadedSize = bytes.size.toLong()
                 viewKey++
                 spin = false
+                explode = 0f
+                explodePanelOpen = false
                 selectedNodeIndex = -1
                 hiddenIndices = emptySet()
                 animList = emptyList()
@@ -429,7 +467,7 @@ fun ViewerScreen(initialUri: Uri?) {
         initialUri?.let { open(it) }
     }
 
-    // Setelah node model siap: bangun pohon node + daftar animasi.
+    // Setelah node model siap: bangun pohon node, daftar animasi, posisi awal tiap mesh.
     LaunchedEffect(modelNode) {
         val node = modelNode ?: return@LaunchedEffect
         val rows = ArrayList<NodeRow>()
@@ -439,12 +477,32 @@ fun ViewerScreen(initialUri: Uri?) {
         }
         node.childNodes.forEach { child -> walk(child, 0) }
         nodeRows = rows
+        basePositions = rows
+            .filter { it.node is SvRenderableNode }
+            .associate { it.index to (it.node as SvRenderableNode).position }
         val names = ArrayList<Pair<Int, String>>()
         for (i in 0 until node.animationCount) {
             names.add(i to node.animator.getAnimationName(i))
         }
         animList = names
         if (autoPlay && names.isNotEmpty()) playAllAnims(node)
+    }
+
+    // Terapkan bongkar bagian: tiap mesh menjauh dari pusat model.
+    LaunchedEffect(modelNode, explode) {
+        val node = modelNode ?: return@LaunchedEffect
+        if (basePositions.isEmpty()) return@LaunchedEffect
+        val center = node.boundingBox.center
+        nodeRows.forEach { row ->
+            val rn = row.node as? SvRenderableNode ?: return@forEach
+            val base = basePositions[row.index] ?: return@forEach
+            val c = rn.axisAlignedBoundingBox.center
+            rn.position = Position(
+                base.x + (c[0] - center[0]) * explode,
+                base.y + (c[1] - center[1]) * explode,
+                base.z + (c[2] - center[2]) * explode
+            )
+        }
     }
 
     MaterialTheme(
@@ -483,16 +541,16 @@ fun ViewerScreen(initialUri: Uri?) {
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     actions = {
                         PillButton(
-                            label = if (spin) "⏸ Putar" else "▶ Putar",
+                            label = if (spin) "Stop" else "Putar",
                             active = spin,
                             onClick = { spin = !spin }
                         )
                         Spacer(Modifier.width(6.dp))
                         if (uiState is UiState.Ready) {
-                            PillButton("↺ Reset", onClick = { viewKey++ })
+                            PillButton("Reset", onClick = { viewKey++ })
                             Spacer(Modifier.width(6.dp))
                         }
-                        PillButton("＋ Buka", onClick = { openDocument.launch(arrayOf("*/*")) })
+                        PillButton("Buka", onClick = { openDocument.launch(arrayOf("*/*")) })
                         Spacer(Modifier.width(4.dp))
                     },
                 )
@@ -537,7 +595,7 @@ fun ViewerScreen(initialUri: Uri?) {
                     }
                 }
 
-                // Gradasi lembut di atas & bawah supaya UI terasa menyatu (efek kaca).
+                // Gradasi lembut di atas & bawah supaya UI menyatu (efek kaca).
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -548,7 +606,7 @@ fun ViewerScreen(initialUri: Uri?) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(96.dp)
+                        .height(150.dp)
                         .align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, BgColor.copy(alpha = 0.95f))))
                 )
@@ -577,7 +635,7 @@ fun ViewerScreen(initialUri: Uri?) {
                         Text("Meshly", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Inspektur & viewer model 3D .glb di HP",
+                            "Inspektur dan viewer model 3D .glb di HP",
                             color = Muted,
                             textAlign = TextAlign.Center,
                         )
@@ -604,7 +662,13 @@ fun ViewerScreen(initialUri: Uri?) {
                                                 .background(AccentDark, RoundedCornerShape(10.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text("◈", color = Accent, fontSize = 16.sp)
+                                            Text(
+                                                entry.name.removePrefix("file").trim()
+                                                    .firstOrNull()?.uppercase() ?: "G",
+                                                color = Accent,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
@@ -624,6 +688,13 @@ fun ViewerScreen(initialUri: Uri?) {
                                 }
                             }
                         }
+                        Spacer(Modifier.height(20.dp))
+                        Text(
+                            "Meshly v" + APP_VERSION,
+                            color = Muted.copy(alpha = 0.6f),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
                     }
 
                     UiState.Loading -> Card(
@@ -670,22 +741,71 @@ fun ViewerScreen(initialUri: Uri?) {
                     UiState.Ready -> Unit
                 }
 
+                // Panel slider bongkar bagian (di atas baris tombol).
+                if (explodePanelOpen && uiState is UiState.Ready) {
+                    GlassCard(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 76.dp)
+                    ) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Bongkar bagian",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    (explode * 100).roundToInt().toString() + " %",
+                                    color = Accent,
+                                    fontSize = 13.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            Slider(
+                                value = explode,
+                                onValueChange = { explode = it },
+                                valueRange = 0f..1f,
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Setiap mesh terpisah menjauh dari pusat model",
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PillButton("Rakit", active = explode > 0f, onClick = { explode = 0f })
+                            }
+                        }
+                    }
+                }
+
                 // Baris tombol melayang di bawah.
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     PillButton(
-                        label = if (modelUri == null) "📁 Buka file .glb" else "📁 Buka file lain",
+                        label = if (modelUri == null) "Buka .glb" else "Buka file",
                         onClick = { openDocument.launch(arrayOf("*/*")) }
                     )
                     if (uiState is UiState.Ready) {
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                         PillButton(
-                            label = "🔍 Inspektur",
+                            label = "Bongkar",
+                            active = explodePanelOpen || explode > 0f,
+                            onClick = { explodePanelOpen = !explodePanelOpen }
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        PillButton(
+                            label = "Inspektur",
                             active = inspectorOpen,
                             onClick = { inspectorOpen = true }
                         )
@@ -695,7 +815,7 @@ fun ViewerScreen(initialUri: Uri?) {
         }
 
         // -------------------------------------------------------------------
-        // Panel inspektur (ala Blender: info, node, animasi, karakter)
+        // Panel inspektur: info, node, animasi, karakter
         // -------------------------------------------------------------------
         if (inspectorOpen && uiState is UiState.Ready) {
             ModalBottomSheet(
@@ -709,9 +829,9 @@ fun ViewerScreen(initialUri: Uri?) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 10.dp),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("📊 Info", "🧩 Node", "🎬 Anim", "🦴 Karakter").forEachIndexed { i, label ->
+                        listOf("Info", "Node", "Animasi", "Karakter").forEachIndexed { i, label ->
                             PillButton(label, active = inspectorTab == i, modifier = Modifier.weight(1f)) {
                                 inspectorTab = i
                             }
@@ -770,7 +890,7 @@ fun ViewerScreen(initialUri: Uri?) {
                                 valueRange = 0f..180f,
                             )
                             Text(
-                                "Kecepatan: " + spinSpeed.roundToInt() + "°/detik",
+                                "Kecepatan: " + spinSpeed.roundToInt() + " derajat/detik",
                                 color = Muted,
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -806,6 +926,15 @@ fun ViewerScreen(initialUri: Uri?) {
                                                 if (morphs.isNotEmpty()) {
                                                     InfoLine("Morph targets", morphs.joinToString(", "))
                                                 }
+                                                Spacer(Modifier.height(6.dp))
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    PillButton("Sembunyikan", onClick = { hideMesh(row.index) })
+                                                    PillButton(
+                                                        "Tampilkan hanya ini",
+                                                        active = true,
+                                                        onClick = { isolateMesh(row.index) }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -832,9 +961,9 @@ fun ViewerScreen(initialUri: Uri?) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            if (row.type == "Mesh") "◆" else "◇",
+                                            "•",
                                             color = if (row.type == "Mesh") Accent else Muted,
-                                            fontSize = 12.sp
+                                            fontSize = 16.sp
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Column(Modifier.weight(1f)) {
@@ -849,9 +978,10 @@ fun ViewerScreen(initialUri: Uri?) {
                                         }
                                         if (row.type == "Mesh") {
                                             Text(
-                                                "👁",
-                                                color = if (hidden) Color(0x55FFFFFF) else Accent,
-                                                fontSize = 15.sp,
+                                                if (hidden) "Tampil" else "Sembunyi",
+                                                color = if (hidden) Muted else Accent,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
                                                 modifier = Modifier
                                                     .clickable {
                                                         val rn = row.node as SvRenderableNode
@@ -866,9 +996,13 @@ fun ViewerScreen(initialUri: Uri?) {
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillButton("Tampilkan semua", onClick = { showAllMeshes() })
+                            }
+                            Spacer(Modifier.height(8.dp))
                             Text(
-                                "Ketuk node untuk detail · ketuk 👁 untuk sembunyikan/tampilkan mesh",
+                                "Ketuk node untuk detail. Untuk memisahkan bagian karakter, pakai tombol Bongkar di layar utama.",
                                 color = Muted, fontSize = 11.sp
                             )
                             Spacer(Modifier.height(16.dp))
@@ -902,7 +1036,7 @@ fun ViewerScreen(initialUri: Uri?) {
                                 Text("Kecepatan animasi", color = Muted, fontSize = 13.sp)
                                 Row(
                                     modifier = Modifier.padding(vertical = 6.dp),
-                                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     listOf(0.5f, 1f, 2f).forEach { sp ->
                                         PillButton(
@@ -935,9 +1069,9 @@ fun ViewerScreen(initialUri: Uri?) {
                                                 )
                                                 Text(
                                                     when (st) {
-                                                        "main" -> "▶ memutar"
-                                                        "jeda" -> "⏸ dijeda"
-                                                        else -> "⏹ berhenti"
+                                                        "main" -> "memutar"
+                                                        "jeda" -> "dijeda"
+                                                        else -> "berhenti"
                                                     } + "  ·  " + fmtNum(
                                                         (node.animator.getAnimationDuration(idx) * 1000).toLong()
                                                     ) + " ms",
@@ -945,7 +1079,7 @@ fun ViewerScreen(initialUri: Uri?) {
                                                 )
                                             }
                                             PillButton(
-                                                "▶",
+                                                "Main",
                                                 active = st == "main",
                                                 onClick = {
                                                     node.playAnimation(idx, speed = animSpeed, loop = true)
@@ -954,7 +1088,7 @@ fun ViewerScreen(initialUri: Uri?) {
                                             )
                                             Spacer(Modifier.width(6.dp))
                                             PillButton(
-                                                "⏸",
+                                                "Jeda",
                                                 active = st == "jeda",
                                                 onClick = {
                                                     node.setAnimationSpeed(idx, 0f)
@@ -963,7 +1097,7 @@ fun ViewerScreen(initialUri: Uri?) {
                                             )
                                             Spacer(Modifier.width(6.dp))
                                             PillButton(
-                                                "⏹",
+                                                "Stop",
                                                 active = st == "stop",
                                                 onClick = {
                                                     node.stopAnimation(idx)
@@ -986,8 +1120,8 @@ fun ViewerScreen(initialUri: Uri?) {
                             val node = modelNode
                             if (node == null || node.skinCount == 0) {
                                 Text(
-                                    "Model ini tidak punya rig/skin (bukan karakter ber-tulang). " +
-                                        "Sembunyikan bagian karakter lewat tab Node.",
+                                    "Model ini tidak punya rig/skin (bukan karakter bertulang). " +
+                                        "Untuk melihat bagian-bagian terpisah, pakai tombol Bongkar di layar utama.",
                                     color = Muted, fontSize = 14.sp
                                 )
                             } else {
@@ -1005,7 +1139,7 @@ fun ViewerScreen(initialUri: Uri?) {
                                     }
                                 }
                             }
-                            // Morph targets per submesh (ekspresi wajah dsb.)
+                            // Morph targets per submesh (ekspresi wajah dan sejenisnya)
                             val morphRows = nodeRows.filter { it.node is SvRenderableNode }
                                 .mapNotNull { r ->
                                     val m = (r.node as? ModelNode.ChildNode)?.morphTargetNames ?: emptyList()
