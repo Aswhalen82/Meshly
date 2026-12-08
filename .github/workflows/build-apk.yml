@@ -24,9 +24,29 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - id: android
-        name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # TIDAK pakai android-actions/setup-android@v3: action itu rusak di runner
+      # ubuntu-latest sekarang (mencoba memasang paket "tools" lama yang sudah
+      # dihapus Google, sdkmanager langsung exit 1). Runner GitHub sudah punya
+      # Android SDK lengkap di $ANDROID_HOME — cukup terima lisensinya.
+
+      - id: licenses
+        name: Accept Android licenses
+        shell: bash
+        run: |
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            ls "$ANDROID_HOME" || true
+            SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SDKM" ]; then
+              SDKM=$(find "$ANDROID_HOME" -name sdkmanager -path '*/bin/*' 2>/dev/null | head -n 1)
+            fi
+            echo "sdkmanager: $SDKM"
+            if [ -z "$SDKM" ] || [ ! -x "$SDKM" ]; then
+              echo "sdkmanager TIDAK ditemukan"
+              exit 1
+            fi
+            yes | "$SDKM" --licenses || echo "(lanjut walau ada lisensi yang belum terima — AGP akan lapor kalau perlu)"
+          } 2>&1 | tee setup.log
 
       # Gradle 8.14.5 = versi yang dipakai project SceneView 4.18.0 sendiri.
       # -f = curl gagal kalau 404; --retry 3 = coba lagi kalau jaringan tersendat.
@@ -41,20 +61,6 @@ jobs:
             unzip -q gradle.zip -d /opt
             ls -la /opt | grep gradle
             echo "/opt/gradle-8.14.5/bin" >> "$GITHUB_PATH"
-          } 2>&1 | tee setup.log
-
-      - id: licenses
-        name: Accept Android licenses
-        shell: bash
-        run: |
-          {
-            echo "ANDROID_HOME=$ANDROID_HOME"
-            ls "$ANDROID_HOME/cmdline-tools" || true
-            test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" || {
-              echo "sdkmanager TIDAK ditemukan di path yang diharapkan"
-              exit 1
-            }
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           } 2>&1 | tee -a setup.log
 
       - id: build
@@ -79,12 +85,11 @@ jobs:
           git checkout -B ci-logs
           mkdir -p ci-logs
           {
-            echo "checkout:      ${{ steps.checkout.outcome }}"
-            echo "java:          ${{ steps.java.outcome }}"
-            echo "android:       ${{ steps.android.outcome }}"
-            echo "gradle-setup:  ${{ steps.gradle-setup.outcome }}"
-            echo "licenses:      ${{ steps.licenses.outcome }}"
-            echo "build:         ${{ steps.build.outcome }}"
+            echo "checkout:     ${{ steps.checkout.outcome }}"
+            echo "java:         ${{ steps.java.outcome }}"
+            echo "licenses:     ${{ steps.licenses.outcome }}"
+            echo "gradle-setup: ${{ steps.gradle-setup.outcome }}"
+            echo "build:        ${{ steps.build.outcome }}"
           } > ci-logs/step-status.txt
           if [ -f setup.log ]; then cp setup.log ci-logs/; else echo "(setup.log tidak ada)" > ci-logs/setup.log; fi
           if [ -f gradle-build.log ]; then
