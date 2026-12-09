@@ -398,11 +398,11 @@ object GlbWriter {
         buf.putInt(jsonBytes.size + jsonPad)
         buf.putInt(0x4E4F534A) // "JSON"
         buf.put(jsonBytes)
-        repeat(jsonPad) { buf.put(0x20) }
+        repeat(jsonPad) { buf.put(0x20.toByte()) }
         buf.putInt(binBytes.size + binPad)
         buf.putInt(0x004E4942) // "BIN"
         buf.put(binBytes)
-        repeat(binPad) { buf.put(0) }
+        repeat(binPad) { buf.put(0.toByte()) }
         return buf.array()
     }
 }
