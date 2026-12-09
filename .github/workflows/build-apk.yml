@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  administration: write
 
 jobs:
   build:
@@ -109,19 +108,6 @@ jobs:
           make_latest: true
 
 
-      # Deskripsi + topik untuk bagian About di halaman repo
-      - name: Perbarui deskripsi dan topik repo
-        if: success()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api -X PATCH repos/${{ github.repository }} \
-            -f description="Viewer model 3D GLB/glTF untuk Android dengan inspektur ala Blender - Kotlin + Compose + Filament" \
-            -f homepage="https://github.com/${{ github.repository }}/releases/latest"
-          gh api -X PUT repos/${{ github.repository }}/topics \
-            -H "Accept: application/vnd.github+json" \
-            --input - <<< '{"names":["android","glb","gltf","3d-models","model-viewer","kotlin","jetpack-compose","filament","sceneview","3d-viewer"]}'
       - name: Simpan log jika gagal
         if: failure()
         shell: bash
