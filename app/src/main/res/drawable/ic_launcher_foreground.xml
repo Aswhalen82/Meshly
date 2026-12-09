@@ -4,14 +4,50 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Kubus isometrik 3D -->
-    <path
-        android:fillColor="#7DD3FC"
-        android:pathData="M54,30 L78,42 L54,54 L30,42 Z" />
+    <!-- Halo lembut di belakang kubus -->
     <path
         android:fillColor="#38BDF8"
-        android:pathData="M30,42 L54,54 L54,78 L30,66 Z" />
+        android:fillAlpha="0.08"
+        android:pathData="M54,54 m -40,0 a40,40 0 1,1 80,0 a40,40 0 1,1 -80,0" />
+    <path
+        android:fillColor="#38BDF8"
+        android:fillAlpha="0.10"
+        android:pathData="M54,54 m -31,0 a31,31 0 1,1 62,0 a31,31 0 1,1 -62,0" />
+    <!-- Orbit ring -->
+    <path
+        android:strokeColor="#7DD3FC"
+        android:strokeAlpha="0.35"
+        android:strokeWidth="1.5"
+        android:pathData="M24,54 a30,9 0 1,0 60,0 a30,9 0 1,0 -60,0" />
+    <!-- Sisi kiri -->
+    <path
+        android:fillColor="#38BDF8"
+        android:fillAlpha="0.92"
+        android:pathData="M28,39 L54,52 L54,78 L28,65 Z" />
+    <!-- Sisi kanan (lebih gelap, kesan bayangan) -->
     <path
         android:fillColor="#0369A1"
-        android:pathData="M78,42 L54,54 L54,78 L78,66 Z" />
+        android:fillAlpha="0.92"
+        android:pathData="M80,39 L54,52 L54,78 L80,65 Z" />
+    <!-- Sisi atas -->
+    <path
+        android:fillColor="#7DD3FC"
+        android:pathData="M54,26 L80,39 L54,52 L28,39 Z" />
+    <!-- Kerangka wireframe -->
+    <path
+        android:strokeColor="#E0F2FE"
+        android:strokeAlpha="0.9"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:pathData="M54,26 L80,39 L80,65 L54,78 L28,65 L28,39 Z" />
+    <path
+        android:strokeColor="#E0F2FE"
+        android:strokeAlpha="0.65"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round"
+        android:pathData="M28,39 L54,52 L80,39 M54,52 L54,78" />
+    <!-- Titik sudut -->
+    <path android:fillColor="#F8FAFC" android:pathData="M51.5,26 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+    <path android:fillColor="#F8FAFC" android:pathData="M51.5,52 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+    <path android:fillColor="#F8FAFC" android:pathData="M51.5,78 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
 </vector>

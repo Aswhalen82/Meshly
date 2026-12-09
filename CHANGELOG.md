@@ -1,0 +1,32 @@
+# Changelog
+
+## v1.6 (2026-12-09)
+
+- Ikon aplikasi baru: kubus wireframe dengan orbit ring di latar gelap
+- README baru: badge, tabel fitur, logo, dan panduan singkat
+- Tambah CHANGELOG.md dan lisensi MIT
+- versionCode 7
+
+## v1.5 (2026-12-08)
+
+- Preset kamera: Bebas, Depan, Atas, Samping
+- Slider kecerahan cahaya di tab Info
+- versionCode 6
+
+## v1.4 (2026-12-08)
+
+- Hapus semua emot dari UI
+- Fitur Bongkar (explode view) dengan slider
+- Sembunyikan bagian dan mode isolate
+
+## v1.3 (2026-12-08)
+
+- UI premium: efek kaca, gradasi, dan bottom sheet
+- Inspektur ala Blender dengan 4 tab: Info, Node, Animasi, Karakter
+- Statistik model dibaca dari JSON GLB
+
+## v1.2 (2026-12-08)
+
+- Rebrand jadi Meshly
+- Rilis otomatis ke GitHub Releases
+- Daftar file terakhir, turntable, dan reset tampilan
