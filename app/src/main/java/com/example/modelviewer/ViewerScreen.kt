@@ -98,7 +98,7 @@ private val AccentDark = Color(0xFF06283D)
 private val Muted = Color(0xFF9FB3C8)
 private val LineColor = Color(0x26FFFFFF)
 
-private const val APP_VERSION = "1.7"
+private const val APP_VERSION = "1.7.1"
 
 private sealed interface UiState {
     data object Empty : UiState

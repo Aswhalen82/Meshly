@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.7.1 (2026-12-09)
+
+- Panel bawah di mode Rakit bisa dilipat (tombol Atur/Tutup), tidak lagi menutupi objek
+- Panel lebih pendek dan kontrol lebih lega
+- versionCode 9
+
 ## v1.7 (2026-12-09)
 
 - Mode Rakit: bikin objek 3D primitif (kubus, bola, silinder, plane)

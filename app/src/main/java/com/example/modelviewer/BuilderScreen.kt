@@ -89,6 +89,7 @@ fun BuilderScreen() {
     var selectedId by remember { mutableStateOf<Long?>(null) }
     var nextId by remember { mutableStateOf(1L) }
     var toast by remember { mutableStateOf<String?>(null) }
+    var editorOpen by remember { mutableStateOf(false) }
 
     val engine = rememberEngine()
     val modelLoader = rememberModelLoader(engine)
@@ -120,6 +121,7 @@ fun BuilderScreen() {
         val defY = if (type == "plane") 0f else 0.5f
         objects = objects + SceneObject(id = id, name = "$label $nomor", type = type, py = defY)
         selectedId = id
+        editorOpen = true
     }
 
     fun ubahTerpilih(transform: (SceneObject) -> SceneObject) {
@@ -250,7 +252,7 @@ fun BuilderScreen() {
                             ChipObjek(
                                 name = obj.name,
                                 selected = obj.id == selectedId,
-                                onClick = { selectedId = obj.id }
+                                onClick = { selectedId = obj.id; editorOpen = true }
                             )
                         }
                     }
@@ -273,13 +275,31 @@ fun BuilderScreen() {
                             }
 
                             selected?.let { sel ->
-                                Spacer(Modifier.height(10.dp))
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        sel.name,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        if (editorOpen) "Tutup" else "Atur",
+                                        color = BuilderAccent,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.clickable { editorOpen = !editorOpen }
+                                    )
+                                }
+                                if (editorOpen) {
                                 Column(
                                     Modifier
-                                        .heightIn(max = 330.dp)
+                                        .heightIn(max = 260.dp)
                                         .verticalScroll(rememberScrollState())
                                 ) {
-                                    Text(sel.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     Spacer(Modifier.height(6.dp))
 
                                     SliderRow("Posisi X", sel.px, -2f..2f) { v -> ubahTerpilih { it.copy(px = v) } }
@@ -328,6 +348,7 @@ fun BuilderScreen() {
                                             if (selectedId == sel.id) selectedId = null
                                         }
                                     }
+                                }
                                 }
                             }
                         }
