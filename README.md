@@ -37,9 +37,9 @@ APK ditandatangani dengan kunci tetap, jadi pembaruan bisa dipasang menimpa vers
 | Slider cahaya | Atur kecerahan scene dari 0.2x sampai 2x |
 | Turntable | Putar otomatis model dengan slider kecepatan |
 | File terakhir | Daftar 5 file terakhir, klik untuk membuka lagi |
-| Mode Rakit | Bikin kubus, bola, silinder, dan plane langsung dari app | |
-| Editor objek | Atur posisi, rotasi, skala, warna; duplikat dan hapus objek | |
-| Export GLB | Simpan hasil rakitan sebagai file .glb untuk Blender atau game engine | |
+| Mode Rakit | Bikin kubus, bola, silinder, dan plane langsung dari app |
+| Editor objek | Atur posisi, rotasi, skala, warna; duplikat dan hapus objek |
+| Export GLB | Simpan hasil rakitan sebagai file .glb untuk Blender atau game engine |
 
 ## Cara pakai
 
