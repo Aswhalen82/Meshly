@@ -17,6 +17,6 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
 
-        setContent { ViewerScreen(initialUri = initialUri) }
+        setContent { MeshlyApp(initialUri = initialUri) }
     }
 }

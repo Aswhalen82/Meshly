@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.7 (2026-12-09)
+
+- Mode Rakit: bikin objek 3D primitif (kubus, bola, silinder, plane)
+- Atur posisi, rotasi, skala, dan warna tiap objek
+- Duplikat dan hapus objek
+- Export scene ke file .glb asli, bisa dibuka di Blender atau game engine
+- Navigasi bawah baru: Lihat / Rakit
+- versionCode 8
+
 ## v1.6 (2026-12-09)
 
 - Ikon aplikasi baru: kubus wireframe dengan orbit ring di latar gelap
