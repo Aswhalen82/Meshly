@@ -99,7 +99,8 @@ jobs:
           ls -lh Meshly-*.apk
 
       # Rilis otomatis: APK muncul di tab Releases repo, tinggal download 1 klik.
-      - name: Buat GitHub Release
+      - id: release
+        name: Buat GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
@@ -117,14 +118,14 @@ jobs:
           git checkout -B ci-logs
           mkdir -p ci-logs
           {
-            echo "checkout: \${{ steps.checkout.outcome }}"
-            echo "java:     \${{ steps.java.outcome }}"
-            echo "licenses: \${{ steps.licenses.outcome }}"
-            echo "keystore: \${{ steps.keystore.outcome }}"
-            echo "version:  \${{ steps.version.outcome }}"
-            echo "gradle:   \${{ steps.gradle-setup.outcome }}"
-            echo "build:    \${{ steps.build.outcome }}"
-            echo "release:  \${{ steps.release.outcome }}"
+            echo "checkout: ${{ steps.checkout.outcome }}"
+            echo "java:     ${{ steps.java.outcome }}"
+            echo "licenses: ${{ steps.licenses.outcome }}"
+            echo "keystore: ${{ steps.keystore.outcome }}"
+            echo "version:  ${{ steps.version.outcome }}"
+            echo "gradle:   ${{ steps.gradle-setup.outcome }}"
+            echo "build:    ${{ steps.build.outcome }}"
+            echo "release:  ${{ steps.release.outcome }}"
           } > ci-logs/step-status.txt
           if [ -f setup.log ]; then cp setup.log ci-logs/; fi
           if [ -f gradle-build.log ]; then

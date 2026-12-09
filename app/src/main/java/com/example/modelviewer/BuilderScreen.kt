@@ -71,8 +71,8 @@ private val BuilderMuted = Color(0xFF9FB3C8)
 private val BuilderLine = Color(0x26FFFFFF)
 
 private val PaletWarna = listOf(
-    0xFF38BDF8, 0xFFF87171, 0xFF4ADE80, 0xFFFBBF24,
-    0xFFA78BFA, 0xFFF472B6, 0xFFE2E8F0, 0xFF94A3B8
+    0xFF38BDF8.toInt(), 0xFFF87171.toInt(), 0xFF4ADE80.toInt(), 0xFFFBBF24.toInt(),
+    0xFFA78BFA.toInt(), 0xFFF472B6.toInt(), 0xFFE2E8F0.toInt(), 0xFF94A3B8.toInt()
 )
 
 /**
