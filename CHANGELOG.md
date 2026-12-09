@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.8 (2026-12-10)
+
+- UI mode Rakit dirombak: kontrol objek pindah ke bottom sheet yang bisa ditutup,
+  jadi layar 3D tidak ketutupan panel
+- Bar bawah Rakit sekarang cuma satu baris tombol tambah objek
+- Slider pakai angka nilai, ada tombol Reset posisi dan Bersihkan
+- versionCode 10
+
 ## v1.7.1 (2026-12-09)
 
 - Panel bawah di mode Rakit bisa dilipat (tombol Atur/Tutup), tidak lagi menutupi objek

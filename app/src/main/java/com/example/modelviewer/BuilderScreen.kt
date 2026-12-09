@@ -1,6 +1,5 @@
 package com.example.modelviewer
 
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,16 +24,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +82,10 @@ private val PaletWarna = listOf(
 /**
  * Mode Rakit: bikin objek 3D primitif, atur posisi/rotasi/skala/warna,
  * lalu simpan seluruh scene sebagai file .glb asli.
+ *
+ * Tata letak v1.8: layar 3D tidak ketutupan panel. Bar bawah hanya tombol
+ * tambah objek; semua kontrol objek ada di bottom sheet yang bisa ditutup
+ * (swipe bawah atau tombol Tutup) supaya model terlihat penuh.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,6 +184,12 @@ fun BuilderScreen() {
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     actions = {
+                        TextButton(
+                            onClick = { objects = emptyList(); selectedId = null; editorOpen = false },
+                            enabled = objects.isNotEmpty()
+                        ) {
+                            Text("Bersihkan", fontSize = 13.sp)
+                        }
                         Button(
                             onClick = { exportLauncher.launch("adegan-meshly.glb") },
                             enabled = objects.isNotEmpty(),
@@ -252,110 +266,133 @@ fun BuilderScreen() {
                             ChipObjek(
                                 name = obj.name,
                                 selected = obj.id == selectedId,
-                                onClick = { selectedId = obj.id; editorOpen = true }
+                                onClick = {
+                                    selectedId = obj.id
+                                    editorOpen = true
+                                }
                             )
                         }
                     }
                 }
 
-                // Panel bawah: tambah objek + editor objek terpilih
-                Column(
+                // Bar bawah: satu baris tombol tambah objek saja, tidak menutupi layar.
+                Row(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     PanelKaca(fill = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TombolKecil("Kubus", Modifier.weight(1f)) { tambah("kubus", "Kubus") }
-                                TombolKecil("Bola", Modifier.weight(1f)) { tambah("bola", "Bola") }
-                                TombolKecil("Silinder", Modifier.weight(1f)) { tambah("silinder", "Silinder") }
-                                TombolKecil("Plane", Modifier.weight(1f)) { tambah("plane", "Plane") }
-                            }
-
-                            selected?.let { sel ->
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        sel.name,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        if (editorOpen) "Tutup" else "Atur",
-                                        color = BuilderAccent,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.clickable { editorOpen = !editorOpen }
-                                    )
-                                }
-                                if (editorOpen) {
-                                Column(
-                                    Modifier
-                                        .heightIn(max = 260.dp)
-                                        .verticalScroll(rememberScrollState())
-                                ) {
-                                    Spacer(Modifier.height(6.dp))
-
-                                    SliderRow("Posisi X", sel.px, -2f..2f) { v -> ubahTerpilih { it.copy(px = v) } }
-                                    SliderRow("Posisi Y", sel.py, 0f..3f) { v -> ubahTerpilih { it.copy(py = v) } }
-                                    SliderRow("Posisi Z", sel.pz, -2f..2f) { v -> ubahTerpilih { it.copy(pz = v) } }
-                                    SliderRow("Putar X", sel.rx, -180f..180f) { v -> ubahTerpilih { it.copy(rx = v) } }
-                                    SliderRow("Putar Y", sel.ry, -180f..180f) { v -> ubahTerpilih { it.copy(ry = v) } }
-                                    SliderRow("Putar Z", sel.rz, -180f..180f) { v -> ubahTerpilih { it.copy(rz = v) } }
-                                    SliderRow("Skala", sel.scale, 0.2f..3f) { v -> ubahTerpilih { it.copy(scale = v) } }
-
-                                    Spacer(Modifier.height(6.dp))
-                                    Text("Warna", color = BuilderMuted, fontSize = 12.sp)
-                                    Spacer(Modifier.height(6.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        PaletWarna.forEach { c ->
-                                            val isAktif = sel.color == c
-                                            Box(
-                                                Modifier
-                                                    .size(26.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(c))
-                                                    .border(
-                                                        width = if (isAktif) 2.dp else 1.dp,
-                                                        color = if (isAktif) Color.White else BuilderLine,
-                                                        shape = CircleShape
-                                                    )
-                                                    .clickable { ubahTerpilih { it.copy(color = c) } }
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        TombolKecil("Duplikat", Modifier.weight(1f)) {
-                                            val id = nextId
-                                            nextId += 1
-                                            objects = objects + sel.copy(
-                                                id = id,
-                                                name = sel.name + " salinan",
-                                                px = sel.px + 0.4f
-                                            )
-                                            selectedId = id
-                                        }
-                                        TombolHapus(Modifier.weight(1f)) {
-                                            objects = objects.filter { it.id != sel.id }
-                                            if (selectedId == sel.id) selectedId = null
-                                        }
-                                    }
-                                }
-                                }
-                            }
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TombolKecil("Kubus", Modifier.weight(1f)) { tambah("kubus", "Kubus") }
+                            TombolKecil("Bola", Modifier.weight(1f)) { tambah("bola", "Bola") }
+                            TombolKecil("Silinder", Modifier.weight(1f)) { tambah("silinder", "Silinder") }
+                            TombolKecil("Plane", Modifier.weight(1f)) { tambah("plane", "Plane") }
                         }
                     }
                 }
 
-                // Tombol simpan sudah pindah ke kanan atas top bar
+                // Kontrol objek pindah ke bottom sheet yang bisa ditutup penuh.
+                if (editorOpen) {
+                    ModalBottomSheet(
+                        onDismissRequest = { editorOpen = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        containerColor = BuilderCard,
+                        dragHandle = { BottomSheetDefaults.DragHandle() }
+                    ) {
+                        selected?.let { sel ->
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 400.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        sel.name,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        "Tutup",
+                                        color = BuilderAccent,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.clickable { editorOpen = false }
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+
+                                Text("Posisi", color = BuilderMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                SliderRow("X", sel.px, -3f..3f) { v -> ubahTerpilih { it.copy(px = v) } }
+                                SliderRow("Y", sel.py, 0f..4f) { v -> ubahTerpilih { it.copy(py = v) } }
+                                SliderRow("Z", sel.pz, -3f..3f) { v -> ubahTerpilih { it.copy(pz = v) } }
+
+                                Spacer(Modifier.height(6.dp))
+                                Text("Rotasi (derajat)", color = BuilderMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                SliderRow("X", sel.rx, -180f..180f, format = { v -> "%.0f".format(v) }) { v -> ubahTerpilih { it.copy(rx = v) } }
+                                SliderRow("Y", sel.ry, -180f..180f, format = { v -> "%.0f".format(v) }) { v -> ubahTerpilih { it.copy(ry = v) } }
+                                SliderRow("Z", sel.rz, -180f..180f, format = { v -> "%.0f".format(v) }) { v -> ubahTerpilih { it.copy(rz = v) } }
+
+                                Spacer(Modifier.height(6.dp))
+                                Text("Skala", color = BuilderMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                SliderRow("Skala", sel.scale, 0.2f..3f) { v -> ubahTerpilih { it.copy(scale = v) } }
+
+                                Spacer(Modifier.height(8.dp))
+                                Text("Warna", color = BuilderMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PaletWarna.forEach { c ->
+                                        val isAktif = sel.color == c
+                                        Box(
+                                            Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(c))
+                                                .border(
+                                                    width = if (isAktif) 2.dp else 1.dp,
+                                                    color = if (isAktif) Color.White else BuilderLine,
+                                                    shape = CircleShape
+                                                )
+                                                .clickable { ubahTerpilih { it.copy(color = c) } }
+                                        )
+                                    }
+                                }
+
+                                Spacer(Modifier.height(12.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TombolKecil("Duplikat", Modifier.weight(1f)) {
+                                        val id = nextId
+                                        nextId += 1
+                                        objects = objects + sel.copy(
+                                            id = id,
+                                            name = sel.name + " salinan",
+                                            px = sel.px + 0.4f
+                                        )
+                                        selectedId = id
+                                    }
+                                    TombolKecil("Reset posisi", Modifier.weight(1f)) {
+                                        val defY = if (sel.type == "plane") 0f else 0.5f
+                                        ubahTerpilih {
+                                            it.copy(px = 0f, py = defY, pz = 0f, rx = 0f, ry = 0f, rz = 0f)
+                                        }
+                                    }
+                                    TombolHapus(Modifier.weight(1f)) {
+                                        objects = objects.filter { it.id != sel.id }
+                                        selectedId = null
+                                        editorOpen = false
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -423,15 +460,22 @@ private fun SliderRow(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    format: (Float) -> String = { v -> "%.2f".format(v) },
     onChange: (Float) -> Unit
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = BuilderMuted, fontSize = 12.sp, modifier = Modifier.width(62.dp))
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, color = BuilderMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(format(value), color = BuilderAccent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        }
         Slider(
             value = value,
             onValueChange = onChange,
             valueRange = range,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
