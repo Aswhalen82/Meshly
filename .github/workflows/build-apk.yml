@@ -109,7 +109,7 @@ jobs:
 
 
       - name: Simpan log jika gagal
-        if: failure()
+        if: always()
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
