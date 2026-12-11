@@ -1,0 +1,8 @@
+checkout: success
+java:     success
+licenses: success
+keystore: success
+version:  success
+gradle:   success
+build:    success
+release:  success
