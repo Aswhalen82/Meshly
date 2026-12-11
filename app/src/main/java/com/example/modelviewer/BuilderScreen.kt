@@ -87,6 +87,14 @@ private val PaletWarna = listOf(
  * tambah objek; semua kontrol objek ada di bottom sheet yang bisa ditutup
  * (swipe bawah atau tombol Tutup) supaya model terlihat penuh.
  */
+/** Posisi kamera untuk tiap preset view di mode Rakit. */
+private fun presetPosRakit(preset: Int): Position = when (preset) {
+    1 -> Position(0f, 0.4f, 3f)
+    2 -> Position(0f, 3.4f, 0.01f)
+    3 -> Position(3f, 0.6f, 0f)
+    else -> Position(0f, 0.6f, 2.8f)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BuilderScreen() {
@@ -97,7 +105,17 @@ fun BuilderScreen() {
     var selectedId by remember { mutableStateOf<Long?>(null) }
     var nextId by remember { mutableStateOf(1L) }
     var toast by remember { mutableStateOf<String?>(null) }
-    var editorOpen by remember { mutableStateOf(false) }
+    // Lantai dan grid otomatis tersedia saat scene masih kosong.
+    LaunchedEffect(Unit) {
+        if (objects.isEmpty()) {
+            objects = listOf(
+                SceneObject(id = 1L, name = "Lantai", type = "lantai", py = 0f),
+                SceneObject(id = 2L, name = "Grid", type = "grid", py = 0.005f)
+            )
+        }
+    }
+
+        var editorOpen by remember { mutableStateOf(false) }
 
     val engine = rememberEngine()
     val modelLoader = rememberModelLoader(engine)
@@ -120,7 +138,19 @@ fun BuilderScreen() {
         }
     }
 
-    val selected = objects.firstOrNull { it.id == selectedId }
+    var viewKey by remember { mutableStateOf(0) }
+    var cameraPreset by remember { mutableStateOf(0) }
+    var glowNode by remember { mutableStateOf<ModelNode?>(null) }
+
+    // Glow mengikuti posisi objek yang dipilih.
+    LaunchedEffect(objects, selectedId) {
+        glowNode?.let { g ->
+            val sel = objects.firstOrNull { it.id == selectedId }
+            if (sel != null) runCatching { g.position = Position(sel.px, 0.02f, sel.pz) }
+        }
+    }
+
+        val selected = objects.firstOrNull { it.id == selectedId }
 
     fun tambah(type: String, label: String) {
         val id = nextId
@@ -185,10 +215,18 @@ fun BuilderScreen() {
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     actions = {
                         TextButton(
-                            onClick = { objects = emptyList(); selectedId = null; editorOpen = false },
+                            onClick = {
+                                objects = listOf(
+                                    SceneObject(id = 1L, name = "Lantai", type = "lantai", py = 0f),
+                                    SceneObject(id = 2L, name = "Grid", type = "grid", py = 0.005f)
+                                )
+                                nextId = 3L
+                                selectedId = null
+                                editorOpen = false
+                            },
                             enabled = objects.isNotEmpty()
                         ) {
-                            Text("Bersihkan", fontSize = 13.sp)
+                            Text("Reset", fontSize = 13.sp)
                         }
                         Button(
                             onClick = { exportLauncher.launch("adegan-meshly.glb") },
@@ -225,7 +263,35 @@ fun BuilderScreen() {
                     )
                 ) {
                     objects.forEach { obj ->
-                        key(obj.id) {
+                                                    // Sorotan glow transparan di bawah objek yang dipilih.
+                            if (obj.id == selectedId) {
+                                val glowInstance = remember(obj.renderKey) {
+                                    modelLoader.createModelInstance(
+                                        ByteBuffer.wrap(
+                                            GlbWriter.buildObject(
+                                                SceneObject(
+                                                    id = -1L,
+                                                    name = "glow",
+                                                    type = "glow",
+                                                    px = obj.px,
+                                                    py = 0.01f,
+                                                    pz = obj.pz,
+                                                    scale = obj.scale * 1.4f
+                                                )
+                                            )
+                                        )
+                                    )
+                                }
+                                ModelNode(
+                                    modelInstance = glowInstance,
+                                    autoAnimate = false,
+                                    apply = {
+                                        glowNode = this
+                                        position = Position(obj.px, 0.02f, obj.pz)
+                                    }
+                                )
+                            }
+key(obj.id) {
                             // Skala dan warna dibakar ke geometri, jadi instance
                             // hanya dibuat ulang kalau renderKey berubah.
                             val instance = remember(obj.renderKey) {
@@ -275,7 +341,23 @@ fun BuilderScreen() {
                     }
                 }
 
-                // Bar bawah: satu baris tombol tambah objek saja, tidak menutupi layar.
+                // Preset kamera: Bebas / Depan / Atas / Samping
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 64.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("Bebas" to 0, "Depan" to 1, "Atas" to 2, "Samping" to 3).forEach { (label, p) ->
+                        TombolKecil(label, Modifier.weight(1f), active = cameraPreset == p) {
+                            gotoPreset(p)
+                        }
+                    }
+                }
+
+                                // Bar bawah: satu baris tombol tambah objek saja, tidak menutupi layar.
                 Row(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -424,12 +506,12 @@ private fun PanelKaca(fill: Modifier, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TombolKecil(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun TombolKecil(label: String, modifier: Modifier = Modifier, active: Boolean = false, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = BuilderAccent.copy(alpha = 0.22f),
+            containerColor = if (active) BuilderAccent.copy(alpha = 0.5f) else BuilderAccent.copy(alpha = 0.22f),
             contentColor = Color.White
         ),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp),

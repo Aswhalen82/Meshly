@@ -71,7 +71,7 @@ object GlbWriter {
                         JSONObject()
                             .put(
                                 "baseColorFactor",
-                                JSONArray().put(rgb[0]).put(rgb[1]).put(rgb[2]).put(1.0)
+                                JSONArray().put(rgb[0]).put(rgb[1]).put(rgb[2]).put(alphaFor(obj.type))
                             )
                             .put("metallicFactor", 0.05)
                             .put("roughnessFactor", 0.6)
@@ -128,6 +128,9 @@ object GlbWriter {
         "bola" -> sphere(obj.scale)
         "silinder" -> cylinder(obj.scale)
         "plane" -> plane(obj.scale)
+        "lantai" -> lantai(obj.scale)
+        "grid" -> grid(obj.scale)
+        "glow" -> disc(obj.scale)
         else -> cube(obj.scale)
     }
 
@@ -255,7 +258,58 @@ object GlbWriter {
         return GeomData(positions.toFloatArray(), normals.toFloatArray(), indices.toIntArray())
     }
 
-    private fun plane(s: Float): GeomData {
+    /** Lantai datar di Y=0. */
+    private fun lantai(s: Float): GeomData {
+        val h = s / 2f
+        val positions = floatArrayOf(-h, 0f, -h, h, 0f, -h, h, 0f, h, -h, 0f, h)
+        val normals = floatArrayOf(0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f)
+        return GeomData(positions, normals, intArrayOf(0, 1, 2, 0, 2, 3))
+    }
+
+    /** Grid: garis-garis tipis di bidang XZ. */
+    private fun grid(s: Float): GeomData {
+        val half = s / 2f
+        val step = s / 8f
+        val t = step * 0.04f
+        val positions = ArrayList<Float>()
+        val normals = ArrayList<Float>()
+        val indices = ArrayList<Int>()
+        for (i in 0..8) {
+            val p = -half + i * step
+            positions.addAll(listOf(-half, 0f, p, half, 0f, p, half, 0f, p + t, -half, 0f, p + t))
+            normals.addAll(listOf(0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f))
+            positions.addAll(listOf(p, 0f, -half, p, 0f, half, p + t, 0f, half, p + t, 0f, -half))
+            normals.addAll(listOf(0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f))
+        }
+        for (q in 0 until 18) {
+            val b = q * 4
+            indices.add(b); indices.add(b + 1); indices.add(b + 2)
+            indices.add(b); indices.add(b + 2); indices.add(b + 3)
+        }
+        return GeomData(positions.toFloatArray(), normals.toFloatArray(), indices.toIntArray())
+    }
+
+    /** Cakram pipih untuk sorotan seleksi (glow BLEND). */
+    private fun disc(s: Float): GeomData {
+        val r = s / 2f
+        val positions = ArrayList<Float>()
+        val normals = ArrayList<Float>()
+        val indices = ArrayList<Int>()
+        val seg = 32
+        positions.addAll(listOf(0f, 0f, 0f))
+        normals.addAll(listOf(0f, 1f, 0f))
+        for (j in 0..seg) {
+            val a = 2f * Math.PI.toFloat() * j / seg
+            positions.add(r * sin(a)); positions.add(0f); positions.add(r * cos(a))
+            normals.add(0f); normals.add(1f); normals.add(0f)
+        }
+        for (j in 0 until seg) {
+            indices.add(0); indices.add(j + 2); indices.add(j + 1)
+        }
+        return GeomData(positions.toFloatArray(), normals.toFloatArray(), indices.toIntArray())
+    }
+
+        private fun plane(s: Float): GeomData {
         val h = s / 2f
         val positions = floatArrayOf(-h, 0f, -h, h, 0f, -h, h, 0f, h, -h, 0f, h)
         val normals = floatArrayOf(0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f)
@@ -267,7 +321,10 @@ object GlbWriter {
     // Penulisan biner GLB
     // ------------------------------------------------------------------
 
-    private fun pad4(bin: ByteArrayOutputStream) {
+    /** Transparansi per tipe: grid dan glow tembus pandang. */
+    fun alphaFor(type: String): Float = if (type == "grid" || type == "glow") 0.35f else 1f
+
+        private fun pad4(bin: ByteArrayOutputStream) {
         while (bin.size() % 4 != 0) bin.write(0)
     }
 

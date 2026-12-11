@@ -6,7 +6,7 @@
   **Viewer model 3D .glb / .gltf untuk Android**
 
   [![Build](https://github.com/Aswhalen82/cloner-/actions/workflows/build-apk.yml/badge.svg)](https://github.com/Aswhalen82/cloner-/actions/workflows/build-apk.yml)
-  [![Rilis](https://img.shields.io/badge/rilis-v1.8-38BDF8)](https://github.com/Aswhalen82/cloner-/releases/latest)
+  [![Rilis](https://img.shields.io/badge/rilis-v1.9-38BDF8)](https://github.com/Aswhalen82/cloner-/releases/latest)
   [![Lisensi](https://img.shields.io/badge/lisensi-MIT-9FB3C8)](LICENSE)
 </div>
 
@@ -19,7 +19,7 @@ tanpa iklan dan tanpa izin yang tidak perlu.
 ## Unduh APK
 
 1. Buka [halaman Releases](https://github.com/Aswhalen82/cloner-/releases/latest) di repo ini
-2. Download file `Meshly-v1.8.apk` dari rilis terbaru
+2. Download file `Meshly-v1.9.apk` dari rilis terbaru
 3. Pasang di HP (Android 8.0 ke atas). Izinkan "install unknown apps" bila diminta
 
 APK ditandatangani dengan kunci tetap, jadi pembaruan bisa dipasang menimpa versi lama tanpa uninstall.
@@ -39,6 +39,9 @@ APK ditandatangani dengan kunci tetap, jadi pembaruan bisa dipasang menimpa vers
 | File terakhir | Daftar 5 file terakhir, klik untuk membuka lagi |
 | Mode Rakit | Bikin kubus, bola, silinder, dan plane langsung dari app |
 | Editor objek | Atur posisi, rotasi, skala, warna lewat bottom sheet yang bisa ditutup; duplikat, reset, hapus objek |
+| Lantai & grid | Mode Rakit langsung punya lantai dan grid, bisa dihapus kapan saja |
+| Preset kamera Rakit | Empat sudut pandang cepat: Bebas, Depan, Atas, Samping |
+| Sorotan seleksi | Objek yang dipilih dapet glow transparan di bawahnya |
 | Export GLB | Simpan hasil rakitan sebagai file .glb untuk Blender atau game engine |
 
 ## Cara pakai

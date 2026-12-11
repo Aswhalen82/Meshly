@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.9 (2026-12-11)
+
+- Mode Rakit: lantai dan grid otomatis tersedia dan bisa dihapus lewat editor
+- Preset kamera di mode Rakit: Bebas, Depan, Atas, Samping
+- Objek yang dipilih dapet sorotan glow transparan di bawahnya
+- versionCode 11
+
 ## v1.8 (2026-12-10)
 
 - UI mode Rakit dirombak: kontrol objek pindah ke bottom sheet yang bisa ditutup,
