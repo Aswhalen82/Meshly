@@ -256,11 +256,15 @@ fun BuilderScreen() {
                     modifier = Modifier.fillMaxSize(),
                     engine = engine,
                     modelLoader = modelLoader,
-                    cameraNode = rememberCameraNode(engine) { position = Position(1.8f, 1.7f, 2.8f) },
-                    cameraManipulator = rememberCameraManipulator(
-                        orbitHomePosition = Position(1.8f, 1.7f, 2.8f),
-                        targetPosition = Position(0f, 0.4f, 0f)
-                    )
+                    cameraNode = key(viewKey * 10 + cameraPreset) {
+                        rememberCameraNode(engine) { position = presetPosRakit(cameraPreset) }
+                    },
+                    cameraManipulator = key(viewKey * 10 + cameraPreset) {
+                        rememberCameraManipulator(
+                            orbitHomePosition = presetPosRakit(cameraPreset),
+                            targetPosition = Position(0f, 0.4f, 0f)
+                        )
+                    }
                 ) {
                     objects.forEach { obj ->
                                                     // Sorotan glow transparan di bawah objek yang dipilih.
@@ -352,7 +356,7 @@ key(obj.id) {
                 ) {
                     listOf("Bebas" to 0, "Depan" to 1, "Atas" to 2, "Samping" to 3).forEach { (label, p) ->
                         TombolKecil(label, Modifier.weight(1f), active = cameraPreset == p) {
-                            gotoPreset(p)
+                            cameraPreset = p; viewKey++
                         }
                     }
                 }
